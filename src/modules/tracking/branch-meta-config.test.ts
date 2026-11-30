@@ -21,15 +21,13 @@ import { getDatabase } from "@/lib/db/client";
 describe("branch Meta tracking configuration", () => {
   it("loads an encrypted Form credential without falling back to the branch", async () => {
     const token = "form-token-not-for-network";
-    const limit = vi
-      .fn()
-      .mockResolvedValue([
-        {
-          pixelId: "123456",
-          capiAccessTokenEncrypted: encryptMetaCapiToken(token),
-          capiTestEventCodeEncrypted: null,
-        },
-      ]);
+    const limit = vi.fn().mockResolvedValue([
+      {
+        pixelId: "123456",
+        capiAccessTokenEncrypted: encryptMetaCapiToken(token),
+        capiTestEventCodeEncrypted: null,
+      },
+    ]);
     vi.mocked(getDatabase).mockReturnValue({
       select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
     } as unknown as ReturnType<typeof getDatabase>);
