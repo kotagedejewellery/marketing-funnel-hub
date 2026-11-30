@@ -92,6 +92,13 @@
       "when": 1795404303936,
       "tag": "0012_loud_nightshade",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796004341785,
+      "tag": "0013_reflective_killmonger",
+      "breakpoints": true
     }
   ]
 }

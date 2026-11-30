@@ -7,6 +7,7 @@ import {
   stripPageBuilderPrivateConfig,
   sanitizePageBuilderHtml,
 } from "./schema";
+import { sheetSetupFingerprint } from "./sheet-columns";
 
 const id = "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4";
 
@@ -449,6 +450,66 @@ describe("Branch Page Builder schema", () => {
     ]);
 
     expect(parsed.success).toBe(true);
+  });
+
+  it("requires the current automatic form configuration to be prepared before publication", () => {
+    const fields = [
+      {
+        id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        name: "nama",
+        label: "Nama",
+        type: "text",
+        placeholder: "",
+        help: "",
+        required: true,
+        options: [],
+      },
+    ];
+    const mappings = [{ fieldName: "nama", column: "A" }];
+    const spreadsheetId = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    const form = {
+      id,
+      type: "form",
+      title: "Konsultasi",
+      description: "",
+      submitLabel: "Kirim",
+      privacyNotice: "Data disimpan KGJ.",
+      assignmentId: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+      submissionDestination: "google_sheets",
+      googleSheets: {
+        spreadsheetId,
+        sheetName: "Respons",
+        fieldMappings: mappings,
+        automatic: true,
+      },
+      width: "full",
+      isVisible: true,
+      fields,
+    };
+    expect(pageBuilderPublishBlocksSchema.safeParse([form]).success).toBe(
+      false,
+    );
+    const prepared = {
+      ...form,
+      googleSheets: {
+        ...form.googleSheets,
+        setupFingerprint: sheetSetupFingerprint(
+          id,
+          spreadsheetId,
+          "Respons",
+          mappings,
+          fields,
+        ),
+      },
+    };
+    expect(pageBuilderPublishBlocksSchema.safeParse([prepared]).success).toBe(
+      true,
+    );
+    expect(
+      pageBuilderPublishBlocksSchema.safeParse([
+        { ...prepared, fields: [{ ...fields[0], label: "Nama lengkap" }] },
+      ]).success,
+    ).toBe(false);
   });
 
   it("keeps a legacy Spreadsheet URL valid when the new ID is blank", () => {

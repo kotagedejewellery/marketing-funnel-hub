@@ -26,6 +26,7 @@ export type GoogleSheetsDeliveryErrorCode =
   | "sheets_api_disabled"
   | "spreadsheet_not_found"
   | "sheet_range_invalid"
+  | "sheet_setup_unavailable"
   | "rate_limited"
   | "provider_unavailable"
   | "delivery"
@@ -42,7 +43,7 @@ type AccessToken = { value: string; expiresAt: number };
 
 let accessToken: AccessToken | null = null;
 
-function spreadsheetId(
+export function spreadsheetId(
   destination: Pick<
     GoogleSheetsDestination,
     "spreadsheetId" | "spreadsheetUrl"
@@ -223,6 +224,236 @@ export async function inspectGoogleSheetsDestination(
   }
 }
 
+type SheetValuesResult =
+  | { ok: true; rows: unknown[][] }
+  | { ok: false; code: GoogleSheetsDeliveryErrorCode | "sheet_too_large" };
+
+export async function readGoogleSheetRows(
+  id: string,
+  sheetName: string,
+  rangeSuffix?: string,
+): Promise<SheetValuesResult> {
+  const token = await googleAccessToken();
+  if (!token) return { ok: false, code: "authentication" };
+  try {
+    const range = encodeURIComponent(
+      `'${sheetName.replaceAll("'", "''")}'${rangeSuffix ? `!${rangeSuffix}` : ""}`,
+    );
+    const response = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${range}?valueRenderOption=FORMULA`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!response.ok)
+      return {
+        ok: false,
+        code: googleSheetsFailureCode(
+          response,
+          await response.json().catch(() => null),
+        ),
+      };
+    const reader = response.body?.getReader();
+    if (!reader) return { ok: false, code: "unknown" };
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.length;
+      if (total > 2_000_000) {
+        await reader.cancel();
+        return { ok: false, code: "sheet_too_large" };
+      }
+      parts.push(part.value);
+    }
+    const body = JSON.parse(Buffer.concat(parts).toString("utf8")) as {
+      values?: unknown;
+    };
+    if (
+      body.values !== undefined &&
+      (!Array.isArray(body.values) ||
+        body.values.some((row) => !Array.isArray(row)))
+    )
+      return { ok: false, code: "unknown" };
+    return { ok: true, rows: (body.values ?? []) as unknown[][] };
+  } catch {
+    return { ok: false, code: "unknown" };
+  }
+}
+
+export async function checkGoogleSheetColumnsEmpty(
+  id: string,
+  sheetName: string,
+  columns: string[],
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const inspection = await inspectGoogleSheetsDestination({
+    spreadsheetId: id,
+  });
+  if (!inspection.ok) return inspection;
+  const sheet = inspection.sheets.find((item) => item.title === sheetName);
+  if (!sheet) return { ok: false, code: "sheet_range_invalid" };
+  const existing = columns.filter(
+    (column) => columnIndex(column) <= sheet.columnCount,
+  );
+  const token = await googleAccessToken();
+  if (!token) return { ok: false, code: "authentication" };
+  for (let offset = 0; offset < existing.length; offset += 20) {
+    const params = new URLSearchParams({ valueRenderOption: "FORMULA" });
+    for (const column of existing.slice(offset, offset + 20))
+      params.append(
+        "ranges",
+        `'${sheetName.replaceAll("'", "''")}'!${column}2:${column}`,
+      );
+    try {
+      const response = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${id}/values:batchGet?${params}`,
+        {
+          headers: { Authorization: `Bearer ${token.value}` },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (!response.ok)
+        return {
+          ok: false,
+          code: googleSheetsFailureCode(
+            response,
+            await response.json().catch(() => null),
+          ),
+        };
+      const reader = response.body?.getReader();
+      if (!reader) return { ok: false, code: "unknown" };
+      const parts: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.length;
+        if (total > 2_000_000) {
+          await reader.cancel();
+          return { ok: false, code: "header_conflict" };
+        }
+        parts.push(part.value);
+      }
+      const result = JSON.parse(Buffer.concat(parts).toString("utf8")) as {
+        valueRanges?: { values?: unknown }[];
+      };
+      if (
+        !Array.isArray(result.valueRanges) ||
+        result.valueRanges.length !== existing.slice(offset, offset + 20).length
+      )
+        return { ok: false, code: "unknown" };
+      for (const range of result.valueRanges) {
+        if (
+          range.values !== undefined &&
+          (!Array.isArray(range.values) ||
+            range.values.some((row) => !Array.isArray(row)))
+        )
+          return { ok: false, code: "unknown" };
+        if (
+          (range.values as unknown[][] | undefined)?.some((row) =>
+            row.some(
+              (value) => value !== "" && value !== null && value !== undefined,
+            ),
+          )
+        )
+          return { ok: false, code: "header_conflict" };
+      }
+    } catch {
+      return { ok: false, code: "unknown" };
+    }
+  }
+  return { ok: true };
+}
+
+export async function writeGoogleSheetHeaders(
+  id: string,
+  sheetName: string,
+  headers: { column: string; label: string }[],
+): Promise<boolean> {
+  const token = await googleAccessToken();
+  if (!token) return false;
+  try {
+    const metadata = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=sheets.properties(sheetId,title,sheetType,gridProperties.columnCount)`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!metadata.ok) return false;
+    const data = (await metadata.json()) as {
+      sheets?: {
+        properties?: {
+          title?: unknown;
+          sheetId?: unknown;
+          sheetType?: unknown;
+          gridProperties?: { columnCount?: unknown };
+        };
+      }[];
+    };
+    const sheet = data.sheets?.find(
+      ({ properties }) =>
+        properties?.title === sheetName && properties.sheetType === "GRID",
+    )?.properties;
+    if (
+      !sheet ||
+      typeof sheet.sheetId !== "number" ||
+      !Number.isInteger(sheet.sheetId) ||
+      typeof sheet.gridProperties?.columnCount !== "number" ||
+      !Number.isInteger(sheet.gridProperties.columnCount)
+    )
+      return false;
+    const maxColumn = Math.max(
+      ...headers.map(({ column }) => columnIndex(column)),
+    );
+    if (!Number.isInteger(maxColumn) || maxColumn < 1 || maxColumn > 18278)
+      return false;
+    const requests: object[] = [];
+    if (maxColumn > sheet.gridProperties.columnCount)
+      requests.push({
+        appendDimension: {
+          sheetId: sheet.sheetId,
+          dimension: "COLUMNS",
+          length: maxColumn - sheet.gridProperties.columnCount,
+        },
+      });
+    requests.push(
+      ...headers.map(({ column, label }) => ({
+        updateCells: {
+          start: {
+            sheetId: sheet.sheetId,
+            rowIndex: 0,
+            columnIndex: columnIndex(column) - 1,
+          },
+          rows: [{ values: [{ userEnteredValue: { stringValue: label } }] }],
+          fields: "userEnteredValue",
+        },
+      })),
+    );
+    const response = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${id}:batchUpdate`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token.value}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ requests }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function appendGoogleSheetsResponse(
   input: DeliveryInput,
 ): Promise<DeliveryResult> {
@@ -265,6 +496,7 @@ export async function appendGoogleSheetsResponse(
       },
     );
     if (response.ok) return { ok: true };
+    if (response.status >= 500) return { ok: false, code: "unknown" };
     return {
       ok: false,
       code: googleSheetsFailureCode(

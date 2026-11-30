@@ -495,6 +495,24 @@ export const formSubmissionDeliveries = pgTable(
   ],
 ).enableRLS();
 
+export const googleSheetSetupStates = pgTable(
+  "google_sheet_setup_states",
+  {
+    destinationKey: text("destination_key").primaryKey(),
+    status: text("status").notNull(),
+    expectedHeaders: jsonb("expected_headers").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "google_sheet_setup_status_check",
+      sql`${table.status} in ('preparing', 'unknown', 'ready')`,
+    ),
+  ],
+).enableRLS();
+
 export const galleryItems = pgTable(
   "gallery_items",
   {

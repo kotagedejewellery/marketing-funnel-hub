@@ -906,7 +906,7 @@ describe("BranchPageBuilder", () => {
     ).toBeVisible();
   });
 
-  it("requires another verification after Marketing changes the selected tab or mapping", async () => {
+  it("prepares form headers after selecting a sheet tab", async () => {
     actions.savePageBuilderDraft.mockResolvedValue({
       ok: true,
       message: "Perubahan tersimpan otomatis.",
@@ -928,6 +928,7 @@ describe("BranchPageBuilder", () => {
         branchId="branch-1"
         branchName="KGJ Pusat"
         googleSheetsConfigured
+        googleSheetsServiceAccountEmail="forms@example.test"
         initialBlocks={[]}
         catalog={{
           sections: [],
@@ -954,6 +955,21 @@ describe("BranchPageBuilder", () => {
     fireEvent.change(within(dialog).getByLabelText("Tujuan data"), {
       target: { value: "google_sheets" },
     });
+    expect(within(dialog).getByText("forms@example.test")).toBeVisible();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Salin email" }),
+    );
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("forms@example.test"),
+    );
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Email berhasil disalin.",
+    );
     fireEvent.change(within(dialog).getByLabelText("ID Spreadsheet"), {
       target: { value: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789" },
     });
@@ -973,20 +989,15 @@ describe("BranchPageBuilder", () => {
       within(dialog).getByText("Konfigurasi Google Sheets belum diverifikasi"),
     ).toBeVisible();
     fireEvent.click(
-      within(dialog).getByRole("button", {
-        name: "Periksa koneksi & pilih tab",
-      }),
+      within(dialog).getByRole("button", { name: "Siapkan kolom Form" }),
     );
     expect(
-      await within(dialog).findByText("Tab dan mapping kolom telah diperiksa"),
+      await within(dialog).findByText("Kolom Form telah disiapkan"),
     ).toBeVisible();
-    fireEvent.change(
-      within(dialog).getByLabelText("Kolom Google Sheets untuk Nama"),
-      { target: { value: "B" } },
-    );
+    expect(within(dialog).getByText("Kolom Form otomatis")).toBeVisible();
     expect(
-      within(dialog).getByText("Konfigurasi Google Sheets belum diverifikasi"),
-    ).toBeVisible();
+      within(dialog).queryByLabelText("Kolom Google Sheets untuk Nama"),
+    ).toBeNull();
   });
 
   it("explains how to repair an existing form whose CTA is no longer active", () => {

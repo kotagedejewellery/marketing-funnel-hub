@@ -6,6 +6,7 @@ import {
   sectionSupportsPublicTitle,
 } from "@/modules/admin/branches/page-validation";
 import { metaCtaEventOverrideSchema } from "@/modules/tracking/meta-event";
+import { sheetSetupFingerprint } from "./sheet-columns";
 
 const blockBase = z.object({
   id: z.uuid(),
@@ -69,6 +70,8 @@ export const googleSheetsDestinationSchema = z
     spreadsheetUrl: optionalGoogleSheetsUrlSchema,
     sheetName: z.string().trim().min(1).max(100),
     fieldMappings: z.array(googleSheetsFieldMappingSchema).min(1).max(20),
+    automatic: z.boolean().optional(),
+    setupFingerprint: z.string().max(100000).optional(),
   })
   .superRefine((destination, context) => {
     if (!destination.spreadsheetId && !destination.spreadsheetUrl)
@@ -93,6 +96,16 @@ const googleSheetsDraftDestinationSchema = z.object({
   spreadsheetId: z.string().trim().max(128).default(""),
   spreadsheetUrl: z.string().trim().max(2048).default(""),
   sheetName: z.string().trim().max(100).default(""),
+  retiredMappings: z
+    .array(
+      googleSheetsFieldMappingSchema.extend({
+        label: z.string().trim().min(1).max(120).optional(),
+      }),
+    )
+    .max(1000)
+    .optional(),
+  automatic: z.boolean().optional(),
+  setupFingerprint: z.string().max(100000).optional(),
   fieldMappings: z
     .array(
       z.object({
@@ -374,6 +387,30 @@ export const pageBuilderPublishBlocksSchema =
         }
         const names = block.fields.map((field) => field.name);
         const mappings = destination.data.fieldMappings;
+        const id =
+          destination.data.spreadsheetId ||
+          destination.data.spreadsheetUrl?.match(
+            /\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/,
+          )?.[1] ||
+          "";
+        if (
+          destination.data.automatic &&
+          destination.data.setupFingerprint !==
+            sheetSetupFingerprint(
+              block.id,
+              id,
+              destination.data.sheetName,
+              mappings,
+              block.fields,
+              block.googleSheets?.retiredMappings ?? [],
+            )
+        ) {
+          context.addIssue({
+            code: "custom",
+            path: [index, "googleSheets"],
+            message: "Siapkan kolom Form di Google Sheets sebelum menerbitkan.",
+          });
+        }
         if (
           mappings.length !== names.length ||
           new Set(mappings.map((mapping) => mapping.fieldName)).size !==

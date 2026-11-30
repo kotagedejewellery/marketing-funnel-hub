@@ -17,11 +17,118 @@ vi.mock("@/lib/env/server", () => ({
 
 import {
   appendGoogleSheetsResponse,
+  checkGoogleSheetColumnsEmpty,
   inspectGoogleSheetsDestination,
+  writeGoogleSheetHeaders,
 } from "./google-sheets";
 
 describe("Google Sheets form delivery", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("checks only new columns when a sheet already contains responses", async () => {
+    const fetchMock = vi.fn((url: string | URL) => {
+      if (String(url).startsWith("https://oauth2.googleapis.com/"))
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ access_token: "token", expires_in: 3600 }),
+            { status: 200 },
+          ),
+        );
+      if (String(url).includes("?fields="))
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              sheets: [
+                {
+                  properties: {
+                    title: "Form",
+                    sheetType: "GRID",
+                    gridProperties: { columnCount: 26 },
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            valueRanges: [{ range: "Form!C2:C", values: [["existing value"]] }],
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      checkGoogleSheetColumnsEmpty("12345678901234567890", "Form", ["C"]),
+    ).resolves.toEqual({ ok: false, code: "header_conflict" });
+    const request = String(fetchMock.mock.calls.at(-1)?.[0]);
+    expect(decodeURIComponent(request.replaceAll("+", " "))).toContain(
+      "'Form'!C2:C",
+    );
+    expect(request).not.toContain("A2");
+  });
+
+  it("expands a grid and writes headers in one atomic Google request", async () => {
+    const fetchMock = vi.fn((url: string | URL) => {
+      if (String(url).startsWith("https://oauth2.googleapis.com/"))
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ access_token: "token", expires_in: 3600 }),
+            { status: 200 },
+          ),
+        );
+      if (String(url).includes("?fields="))
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              sheets: [
+                {
+                  properties: {
+                    title: "Form",
+                    sheetId: 9,
+                    sheetType: "GRID",
+                    gridProperties: { columnCount: 26 },
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      writeGoogleSheetHeaders("12345678901234567890", "Form", [
+        { column: "AA", label: "Nama" },
+      ]),
+    ).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringContaining(":batchUpdate"),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          requests: [
+            {
+              appendDimension: { sheetId: 9, dimension: "COLUMNS", length: 1 },
+            },
+            {
+              updateCells: {
+                start: { sheetId: 9, rowIndex: 0, columnIndex: 26 },
+                rows: [
+                  { values: [{ userEnteredValue: { stringValue: "Nama" } }] },
+                ],
+                fields: "userEnteredValue",
+              },
+            },
+          ],
+        }),
+      }),
+    );
+  });
 
   it("appends mapped values as raw cells and neutralizes spreadsheet formulas", async () => {
     const fetch = vi
@@ -142,6 +249,21 @@ describe("Google Sheets form delivery", () => {
         values: { nama: "Nadia" },
       }),
     ).resolves.toEqual({ ok: false, code: "spreadsheet_access_denied" });
+  });
+
+  it("treats a server error after append as uncertain to avoid duplicate retry", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("{}", { status: 503 })),
+    );
+    await expect(
+      appendGoogleSheetsResponse({
+        spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+        sheetName: "Form",
+        fieldMappings: [{ fieldName: "nama", column: "A" }],
+        values: { nama: "Nadia" },
+      }),
+    ).resolves.toEqual({ ok: false, code: "unknown" });
   });
 
   it("classifies a disabled Sheets API from Google's safe reason code", async () => {

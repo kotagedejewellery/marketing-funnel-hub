@@ -37,6 +37,10 @@ import {
   type PageBuilderFormField,
 } from "@/modules/page-builder/schema";
 import { metaCtaEventNames } from "@/modules/tracking/meta-event";
+import {
+  reconcileSheetColumns,
+  sheetSetupFingerprint,
+} from "@/modules/page-builder/sheet-columns";
 import { maxImageBytes } from "@/modules/admin/media/validation";
 
 type Catalog = {
@@ -117,6 +121,7 @@ export function BranchPageBuilder({
   publishedAt: initialPublishedAt = null,
   privacyUrl = null,
   googleSheetsConfigured = false,
+  googleSheetsServiceAccountEmail = null,
   initialConfigurationOpen = false,
   catalog,
   dataTools,
@@ -132,6 +137,7 @@ export function BranchPageBuilder({
   publishedAt?: string | null;
   privacyUrl?: string | null;
   googleSheetsConfigured?: boolean;
+  googleSheetsServiceAccountEmail?: string | null;
   initialConfigurationOpen?: boolean;
   catalog: Catalog;
   dataTools: Record<PageDataToolKey, ReactNode>;
@@ -1245,6 +1251,9 @@ export function BranchPageBuilder({
                     form={selected}
                     products={catalog.products}
                     googleSheetsConfigured={googleSheetsConfigured}
+                    googleSheetsServiceAccountEmail={
+                      googleSheetsServiceAccountEmail
+                    }
                     initialConfigurationOpen={initialConfigurationOpen}
                     onChange={(form, historyGroup) =>
                       update(form, historyGroup)
@@ -1579,28 +1588,11 @@ function generatedFieldName(label: string, existingNames: string[]) {
   return name.slice(0, 40);
 }
 
-function spreadsheetColumn(index: number) {
-  let remaining = index;
-  let column = "";
-  while (remaining > 0) {
-    const remainder = (remaining - 1) % 26;
-    column = String.fromCharCode(65 + remainder) + column;
-    remaining = Math.floor((remaining - 1) / 26);
-  }
-  return column;
-}
-
 function sheetMappings(
   fields: PageBuilderFormField[],
   current: { fieldName: string; column: string }[] = [],
 ) {
-  const columns = new Map(
-    current.map((mapping) => [mapping.fieldName, mapping.column]),
-  );
-  return fields.map((field, index) => ({
-    fieldName: field.name,
-    column: columns.get(field.name) ?? spreadsheetColumn(index + 1),
-  }));
+  return reconcileSheetColumns(fields, current).fieldMappings;
 }
 
 function spreadsheetIdForInput(input: {
@@ -1626,22 +1618,6 @@ function spreadsheetColumnIndex(column: string) {
   );
 }
 
-function googleSheetsConfigurationFingerprint(
-  formId: string,
-  spreadsheetId: string,
-  sheetName: string,
-  fieldMappings: { fieldName: string; column: string }[],
-) {
-  return JSON.stringify({
-    formId,
-    spreadsheetId,
-    sheetName,
-    fieldMappings: [...fieldMappings].sort((left, right) =>
-      left.fieldName.localeCompare(right.fieldName),
-    ),
-  });
-}
-
 function googleSheetsConnectionMessage(code: string | null) {
   return {
     configuration: "Spreadsheet tidak memiliki tab grid yang dapat digunakan.",
@@ -1663,6 +1639,7 @@ function FormEditor({
   form,
   products,
   googleSheetsConfigured,
+  googleSheetsServiceAccountEmail,
   initialConfigurationOpen = false,
   onChange,
   onEditEnd,
@@ -1671,6 +1648,7 @@ function FormEditor({
   form: Extract<PageBuilderBlock, { type: "form" }>;
   products: Catalog["products"];
   googleSheetsConfigured: boolean;
+  googleSheetsServiceAccountEmail: string | null;
   initialConfigurationOpen?: boolean;
   onChange: (form: Partial<PageBuilderBlock>, historyGroup?: string) => void;
   onEditEnd: () => void;
@@ -1693,8 +1671,20 @@ function FormEditor({
   >(null);
   const [checkingSheets, setCheckingSheets] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [copyEmailStatus, setCopyEmailStatus] = useState("");
   const [verifiedGoogleSheetsFingerprint, setVerifiedGoogleSheetsFingerprint] =
     useState<string | null>(null);
+  const liveFormRef = useRef(form);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    liveFormRef.current = form;
+  }, [form]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const hasSelectedCta = ctaProducts.some(
     (product) => product.assignment?.id === form.assignmentId,
   );
@@ -1709,7 +1699,7 @@ function FormEditor({
   ) => {
     const fields = transform(form.fields);
     onChange(
-      form.submissionDestination === "google_sheets"
+      form.submissionDestination === "google_sheets" || form.googleSheets
         ? {
             fields,
             googleSheets: {
@@ -1718,9 +1708,11 @@ function FormEditor({
                 spreadsheetUrl: "",
                 sheetName: "",
               }),
-              fieldMappings: sheetMappings(
+              ...reconcileSheetColumns(
                 fields,
                 form.googleSheets?.fieldMappings,
+                form.googleSheets?.retiredMappings,
+                form.fields,
               ),
             },
           }
@@ -1759,10 +1751,15 @@ function FormEditor({
   ) {
     const field: PageBuilderFormField = {
       id: crypto.randomUUID(),
-      name: generatedFieldName(
-        label,
-        form.fields.map((item) => item.name),
-      ),
+      name: generatedFieldName(label, [
+        ...form.fields.map((item) => item.name),
+        ...(form.googleSheets?.fieldMappings ?? []).map(
+          (item) => item.fieldName,
+        ),
+        ...(form.googleSheets?.retiredMappings ?? []).map(
+          (item) => item.fieldName,
+        ),
+      ]),
       label,
       type,
       placeholder: "",
@@ -1788,6 +1785,8 @@ function FormEditor({
     spreadsheetId: "",
     spreadsheetUrl: "",
     sheetName: "",
+    retiredMappings: [],
+    automatic: true,
     fieldMappings: sheetMappings(form.fields),
   };
   const standardFormMetaEvent = formMetaEventOptions.includes(
@@ -1813,11 +1812,13 @@ function FormEditor({
         spreadsheetColumnIndex(mapping.column) > selectedSheet.columnCount,
     ),
   );
-  const googleSheetsFingerprint = googleSheetsConfigurationFingerprint(
+  const googleSheetsFingerprint = sheetSetupFingerprint(
     form.id,
     spreadsheetId,
     googleSheets.sheetName,
     googleSheets.fieldMappings,
+    form.fields,
+    googleSheets.retiredMappings ?? [],
   );
   const googleSheetsConfigurationVerified =
     verifiedGoogleSheetsFingerprint === googleSheetsFingerprint &&
@@ -1869,26 +1870,116 @@ function FormEditor({
         return;
       }
       setSheetOptions(result.sheets);
-      const sheet = result.sheets.find(
-        (option) => option.title === googleSheets.sheetName,
-      );
-      const hasInvalidColumn = Boolean(
-        sheet &&
-        googleSheets.fieldMappings.some(
-          (mapping) =>
-            spreadsheetColumnIndex(mapping.column) > sheet.columnCount,
-        ),
-      );
-      setVerifiedGoogleSheetsFingerprint(
-        sheet && !hasDuplicateColumns && !hasInvalidColumn
-          ? googleSheetsFingerprint
-          : null,
-      );
+      setVerifiedGoogleSheetsFingerprint(null);
     } catch {
       setSheetOptions(null);
       setVerifiedGoogleSheetsFingerprint(null);
       setConnectionError(
         "Koneksi Google Sheets belum dapat diperiksa. Coba lagi.",
+      );
+    } finally {
+      setCheckingSheets(false);
+    }
+  }
+  async function prepareGoogleSheet() {
+    setCheckingSheets(true);
+    setConnectionError(null);
+    setVerifiedGoogleSheetsFingerprint(null);
+    try {
+      const headers = form.fields.map((field) => ({
+        label: field.label,
+        column:
+          googleSheets.fieldMappings.find(
+            (mapping) => mapping.fieldName === field.name,
+          )?.column ?? "",
+      }));
+      const response = await fetch("/api/admin/forms/google-sheets/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          spreadsheetId,
+          sheetName: googleSheets.sheetName,
+          headers,
+          retiredColumns: (googleSheets.retiredMappings ?? []).map(
+            (mapping) => mapping.column,
+          ),
+          retiredHeaders: (googleSheets.retiredMappings ?? []).flatMap(
+            (mapping) =>
+              mapping.label
+                ? [{ column: mapping.column, label: mapping.label }]
+                : [],
+          ),
+          fingerprint: googleSheetsFingerprint,
+        }),
+      });
+      const result = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        code?: string;
+      } | null;
+      if (!response.ok || !result?.ok) {
+        const messages: Record<string, string> = {
+          header_conflict:
+            "Tab berisi data atau judul kolom yang tidak sesuai. Gunakan tab kosong baru.",
+          retired_label_missing:
+            "Nama kolom lama tidak tersimpan. Gunakan tab lama yang masih memiliki judul kolom, atau buat Form baru untuk menggunakan tab kosong.",
+          sheet_too_large:
+            "Tab terlalu besar untuk diperiksa. Gunakan tab kosong baru.",
+          setup_uncertain:
+            "Hasil penyiapan belum pasti. Tunggu beberapa menit, lalu periksa kembali; pengiriman Sheets ditahan sementara.",
+          setup_busy: "Tab sedang digunakan. Coba lagi sebentar lagi.",
+        };
+        setConnectionError(
+          messages[result?.code ?? ""] ??
+            googleSheetsConnectionMessage(result?.code ?? null) ??
+            "Kolom belum dapat disiapkan. Periksa akses Editor dan coba lagi.",
+        );
+        return;
+      }
+      const latest = liveFormRef.current;
+      const latestSheets = latest.googleSheets;
+      if (
+        !mountedRef.current ||
+        !latestSheets ||
+        sheetSetupFingerprint(
+          latest.id,
+          spreadsheetIdForInput(latestSheets),
+          latestSheets.sheetName,
+          latestSheets.fieldMappings,
+          latest.fields,
+          latestSheets.retiredMappings ?? [],
+        ) !== googleSheetsFingerprint
+      )
+        return;
+      setSheetOptions(
+        (options) =>
+          options?.map((sheet) =>
+            sheet.title === googleSheets.sheetName
+              ? {
+                  ...sheet,
+                  columnCount: Math.max(
+                    sheet.columnCount,
+                    ...googleSheets.fieldMappings.map((mapping) =>
+                      spreadsheetColumnIndex(mapping.column),
+                    ),
+                  ),
+                }
+              : sheet,
+          ) ?? null,
+      );
+      setVerifiedGoogleSheetsFingerprint(googleSheetsFingerprint);
+      onChange(
+        {
+          googleSheets: {
+            ...googleSheets,
+            automatic: true,
+            setupFingerprint: googleSheetsFingerprint,
+          },
+        },
+        "form-google-sheets-prepared",
+      );
+    } catch {
+      setConnectionError(
+        "Hasil penyiapan belum pasti. Tunggu beberapa menit, lalu periksa kembali.",
       );
     } finally {
       setCheckingSheets(false);
@@ -2175,6 +2266,7 @@ function FormEditor({
               <label className="block">
                 Tujuan data
                 <select
+                  disabled={checkingSheets}
                   value={form.submissionDestination ?? "database"}
                   onChange={(event) => {
                     const submissionDestination = event.target.value as
@@ -2185,9 +2277,10 @@ function FormEditor({
                             submissionDestination,
                             googleSheets: {
                               ...googleSheets,
-                              fieldMappings: sheetMappings(
+                              ...reconcileSheetColumns(
                                 form.fields,
                                 googleSheets.fieldMappings,
+                                googleSheets.retiredMappings,
                               ),
                             },
                           }
@@ -2209,22 +2302,67 @@ function FormEditor({
               </p>
               {form.submissionDestination === "google_sheets" && (
                 <div className="space-y-4 border-t border-border pt-4">
+                  {googleSheetsServiceAccountEmail && (
+                    <div className="space-y-2">
+                      <p className="text-sm font-semibold">
+                        Akses Google Sheets
+                      </p>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Bagikan Spreadsheet sebagai Editor kepada akun layanan
+                        KGJ.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="min-w-0 break-all text-sm">
+                          {googleSheetsServiceAccountEmail}
+                        </code>
+                        <button
+                          type="button"
+                          className="min-h-10 rounded-full border border-border px-4 text-sm font-bold"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                googleSheetsServiceAccountEmail,
+                              );
+                              setCopyEmailStatus("Email berhasil disalin.");
+                            } catch {
+                              setCopyEmailStatus(
+                                "Email belum dapat disalin. Salin alamat di atas secara manual.",
+                              );
+                            }
+                          }}
+                        >
+                          Salin email
+                        </button>
+                      </div>
+                      <p
+                        role="status"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {copyEmailStatus}
+                      </p>
+                    </div>
+                  )}
                   <p className="text-sm font-semibold">
                     {googleSheetsConfigurationVerified
-                      ? "Tab dan mapping kolom telah diperiksa"
-                      : googleSheetsConfigured
-                        ? "Konfigurasi Google Sheets belum diverifikasi"
-                        : "Akun layanan belum tersedia"}
+                      ? "Kolom Form telah disiapkan"
+                      : googleSheets.automatic &&
+                          googleSheets.setupFingerprint ===
+                            googleSheetsFingerprint
+                        ? "Konfigurasi kolom tersimpan"
+                        : googleSheetsConfigured
+                          ? "Konfigurasi Google Sheets belum diverifikasi"
+                          : "Akun layanan belum tersedia"}
                   </p>
                   <p className="-mt-3 text-xs leading-5 text-muted-foreground">
                     {googleSheetsConfigured
-                      ? "Pemeriksaan membaca tab dan kapasitas kolom. Akses tulis dicoba saat respons dikirim."
+                      ? "Jangan edit tab saat penyiapan atau ubah baris judul setelahnya. Respons tetap tersimpan di Sistem KGJ."
                       : "Akun layanan belum dikonfigurasi. Minta technical admin melengkapinya di Pengaturan Situs."}
                   </p>
                   <label className="block">
                     ID Spreadsheet
                     <input
                       aria-label="ID Spreadsheet"
+                      disabled={checkingSheets}
                       value={spreadsheetId}
                       onChange={(event) => {
                         setSheetOptions(null);
@@ -2270,6 +2408,7 @@ function FormEditor({
                       Nama tab
                       <select
                         aria-label="Nama tab"
+                        disabled={checkingSheets}
                         value={googleSheets.sheetName}
                         onChange={(event) => {
                           onChange(
@@ -2304,6 +2443,7 @@ function FormEditor({
                       Nama tab
                       <input
                         aria-label="Nama tab"
+                        disabled={checkingSheets}
                         value={googleSheets.sheetName}
                         onChange={(event) =>
                           onChange(
@@ -2326,61 +2466,51 @@ function FormEditor({
                       </span>
                     </label>
                   )}
+                  <button
+                    type="button"
+                    onClick={prepareGoogleSheet}
+                    disabled={
+                      checkingSheets ||
+                      !selectedSheet ||
+                      !googleSheetsDestinationReady ||
+                      hasDuplicateColumns
+                    }
+                    className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary disabled:opacity-50"
+                  >
+                    {checkingSheets ? "Memeriksa..." : "Siapkan kolom Form"}
+                  </button>
                   <fieldset className="space-y-2">
                     <legend className="text-sm font-semibold">
-                      Pemetaan kolom
+                      Kolom Form otomatis
                     </legend>
                     <p className="text-xs leading-5 text-muted-foreground">
-                      Tentukan huruf kolom untuk setiap pertanyaan, misalnya A
-                      atau AB. Setiap kolom harus berbeda.
+                      Kolom mengikuti pertanyaan Form dan dipertahankan saat
+                      urutan pertanyaan berubah.
                     </p>
                     {form.fields.map((field) => {
                       const mapping = googleSheets.fieldMappings.find(
                         (item) => item.fieldName === field.name,
                       ) ?? { fieldName: field.name, column: "" };
                       return (
-                        <label
-                          key={field.id}
-                          className="flex items-center gap-3"
-                        >
+                        <div key={field.id} className="flex items-center gap-3">
                           <span className="min-w-0 flex-1 truncate text-sm font-semibold">
                             {field.label}
                           </span>
-                          <input
-                            aria-label={`Kolom Google Sheets untuk ${field.label}`}
-                            value={mapping.column}
-                            onChange={(event) =>
-                              onChange(
-                                {
-                                  googleSheets: {
-                                    ...googleSheets,
-                                    fieldMappings:
-                                      googleSheets.fieldMappings.map((item) =>
-                                        item.fieldName === field.name
-                                          ? {
-                                              ...item,
-                                              column:
-                                                event.target.value.toUpperCase(),
-                                            }
-                                          : item,
-                                      ),
-                                  },
-                                },
-                                `form-google-sheets-column-${field.id}`,
-                              )
-                            }
-                            onBlur={onEditEnd}
-                            className="min-h-10 w-20 rounded-lg border border-border bg-background px-3 text-center font-mono"
-                          />
-                        </label>
+                          <span className="text-sm text-muted-foreground">
+                            {mapping.column}
+                          </span>
+                        </div>
                       );
                     })}
                   </fieldset>
-                  {(hasDuplicateColumns || hasOutOfRangeColumn) && (
+                  {hasDuplicateColumns && (
                     <p role="alert" className="text-sm text-destructive">
-                      {hasDuplicateColumns
-                        ? "Setiap pertanyaan harus memakai kolom yang berbeda."
-                        : "Salah satu kolom berada di luar jumlah kolom tab yang dipilih."}
+                      Setiap pertanyaan harus memakai kolom yang berbeda.
+                    </p>
+                  )}
+                  {hasOutOfRangeColumn && !hasDuplicateColumns && (
+                    <p className="text-xs text-muted-foreground">
+                      Kolom tambahan akan dibuat saat penyiapan.
                     </p>
                   )}
                 </div>

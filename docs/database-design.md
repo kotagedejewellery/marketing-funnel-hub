@@ -32,6 +32,7 @@ mandiri.
 | `branch_page_builder_layouts`  | Draft dan versi terbit blok builder per cabang, termasuk revision untuk mencegah dua editor saling menimpa; konfigurasi JSON selalu divalidasi server sebelum disimpan atau dirender. |
 | `form_submissions`             | Respons form publik terenkripsi, ringkasan identitas terenkripsi opsional, snapshot schema/form, cabang, CTA produk, serta token hash/waktu klik lanjut WhatsApp; bukan tabel event atau audit.                                 |
 | `form_submission_deliveries`   | Status dan snapshot tujuan salinan Google Sheets untuk satu respons; tidak menyimpan nilai form, dan ikut terhapus ketika respons mencapai retensi.                                   |
+| `google_sheet_setup_states` | Status setup header per hash tujuan Spreadsheet dan tab, beserta header yang diharapkan untuk rekonsiliasi timeout. Tidak menyimpan jawaban customer. |
 | `branches`                     | Nama, slug unik, nomor WhatsApp, profil override, logo, status, dan urutan cabang.                                                                                                    |
 | `products`                     | Kategori produk bersama; slug adalah kategori tracking yang stabil.                                                                                                                   |
 | `product_branches`             | Assignment produk–cabang yang unik, override CTA/pesan/event Meta, status, dan urutan.                                                                                                |

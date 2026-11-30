@@ -62,6 +62,8 @@ function googleSheetsFailureReason(errorCode: Row["googleSheetsErrorCode"]) {
     sheets_api_disabled: "Google Sheets API belum aktif",
     spreadsheet_not_found: "Spreadsheet tidak ditemukan",
     sheet_range_invalid: "tab atau kolom Spreadsheet tidak ditemukan",
+    sheet_setup_unavailable:
+      "penyiapan belum selesai atau judul kolom berubah; periksa konfigurasi Form dan tab Spreadsheet",
     rate_limited: "Google membatasi pengiriman sementara",
     provider_unavailable: "layanan Google Sheets sedang bermasalah",
     configuration: "konfigurasi perlu diperiksa",
@@ -601,7 +603,8 @@ export function FormResponseTable({
                       : "Kirim ulang Google Sheets"}
                   </button>
                 )}
-                {row.googleSheetsErrorCode === "sheet_range_invalid" &&
+                {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
+                  row.googleSheetsErrorCode === "sheet_setup_unavailable") &&
                   formConfigurationBuilderHref(row) && (
                     <Link
                       href={formConfigurationBuilderHref(row)!}
@@ -680,7 +683,9 @@ export function FormResponseTable({
                               : "Kirim ulang Sheets"}
                           </button>
                         )}
-                        {row.googleSheetsErrorCode === "sheet_range_invalid" &&
+                        {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
+                          row.googleSheetsErrorCode ===
+                            "sheet_setup_unavailable") &&
                           formConfigurationBuilderHref(row) && (
                             <Link
                               href={formConfigurationBuilderHref(row)!}

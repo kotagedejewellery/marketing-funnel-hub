@@ -108,6 +108,9 @@ export default async function BranchLinkBioPage({
         isPublished={builderLayout.isPublished}
         publishedAt={builderLayout.publishedAt}
         privacyUrl={builderLayout.privacyUrl}
+        googleSheetsServiceAccountEmail={
+          serverEnv.GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL ?? null
+        }
         googleSheetsConfigured={Boolean(
           serverEnv.GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL &&
           serverEnv.GOOGLE_SHEETS_SERVICE_ACCOUNT_PRIVATE_KEY,

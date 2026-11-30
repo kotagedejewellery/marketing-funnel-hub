@@ -3,7 +3,11 @@ import "server-only";
 import { and, eq, lt, or, sql } from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
-import { formSubmissionDeliveries, formSubmissions } from "@/lib/db/schema";
+import {
+  formSubmissionDeliveries,
+  formSubmissions,
+  googleSheetSetupStates,
+} from "@/lib/db/schema";
 import { googleSheetsDestinationSchema } from "@/modules/page-builder/schema";
 
 import { decryptFormValues } from "./crypto";
@@ -13,8 +17,16 @@ import {
 } from "./delivery-state";
 import {
   appendGoogleSheetsResponse,
+  readGoogleSheetRows,
+  spreadsheetId,
   type GoogleSheetsDeliveryErrorCode,
 } from "./google-sheets";
+import { sheetDestinationKey, withSheetLock } from "./sheet-coordination";
+import {
+  isSheetSetupCompatible,
+  planSheetHeaders,
+  type SheetHeader,
+} from "./sheet-header-plan";
 
 export type FormDeliveryResult =
   | { ok: true }
@@ -78,10 +90,85 @@ export async function deliverGoogleSheetsFormSubmission(
   if (!destination.success)
     return updateDelivery(deliveryId, { ok: false, code: "configuration" });
 
-  const result = await appendGoogleSheetsResponse({
-    ...destination.data,
-    values,
-  });
+  const id = spreadsheetId(destination.data);
+  if (!id)
+    return updateDelivery(deliveryId, { ok: false, code: "configuration" });
+  const key = sheetDestinationKey(id, destination.data.sheetName);
+  let appendStarted = false;
+  const result = await withSheetLock(key, false, async () => {
+    const [state] = await db
+      .select({
+        status: googleSheetSetupStates.status,
+        expectedHeaders: googleSheetSetupStates.expectedHeaders,
+      })
+      .from(googleSheetSetupStates)
+      .where(eq(googleSheetSetupStates.destinationKey, key))
+      .limit(1);
+    const expected = state?.expectedHeaders as
+      | {
+          headers?: SheetHeader[];
+          retiredColumns?: string[];
+          retiredHeaders?: SheetHeader[];
+        }
+      | undefined;
+    if (
+      (state && state.status !== "ready") ||
+      (destination.data.automatic &&
+        (!state ||
+          !isSheetSetupCompatible(destination.data.setupFingerprint, expected)))
+    )
+      return { ok: false as const, code: "sheet_setup_unavailable" as const };
+    if (
+      destination.data.automatic &&
+      expected?.headers &&
+      expected.retiredColumns
+    ) {
+      const actual = await readGoogleSheetRows(
+        id,
+        destination.data.sheetName,
+        "1:1",
+      );
+      if (!actual.ok)
+        return {
+          ok: false as const,
+          code:
+            actual.code === "unknown" || actual.code === "sheet_too_large"
+              ? ("provider_unavailable" as const)
+              : actual.code,
+        };
+      const plan = planSheetHeaders(
+        actual.rows,
+        expected.headers,
+        expected.retiredColumns,
+        expected.retiredHeaders,
+      );
+      if (!plan.ok || plan.writes.length)
+        return { ok: false as const, code: "sheet_setup_unavailable" as const };
+    }
+    const [claimed] = await db
+      .update(formSubmissionDeliveries)
+      .set({ status: "unknown", errorCode: "unknown", updatedAt: new Date() })
+      .where(
+        and(
+          eq(formSubmissionDeliveries.id, deliveryId),
+          eq(formSubmissionDeliveries.status, "delivering"),
+        ),
+      )
+      .returning({ id: formSubmissionDeliveries.id });
+    if (!claimed) return { ok: false as const, code: "unknown" as const };
+    appendStarted = true;
+    return appendGoogleSheetsResponse({ ...destination.data, values });
+  }).catch((error: unknown) => ({
+    ok: false as const,
+    code: appendStarted
+      ? ("unknown" as const)
+      : error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "55P03"
+        ? ("sheet_setup_unavailable" as const)
+        : ("provider_unavailable" as const),
+  }));
   return updateDelivery(deliveryId, result);
 }
 
@@ -138,7 +225,10 @@ async function updateDelivery(
     .where(
       and(
         eq(formSubmissionDeliveries.id, deliveryId),
-        eq(formSubmissionDeliveries.status, "delivering"),
+        or(
+          eq(formSubmissionDeliveries.status, "delivering"),
+          eq(formSubmissionDeliveries.status, "unknown"),
+        ),
       ),
     );
   return result;
