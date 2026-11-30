@@ -4,9 +4,10 @@
 `src/lib/db/schema.ts`. Baseline target baru:
 `drizzle-standalone/0000_standalone_baseline.sql`.
 
-Dokumen ini menjelaskan schema target saat ini. Folder `drizzle/` dan `supabase/`
-adalah arsip migrasi lama; keduanya tidak boleh diterapkan pada PostgreSQL
-mandiri.
+Dokumen ini menjelaskan schema target saat ini. Arsip migrasi lama `drizzle/`
+dan konfigurasi `supabase/` tersedia dalam riwayat Git pada revisi
+`c427fb8ca593827c1a3a1cfb052f7bc412573071`; jangan menerapkannya pada
+PostgreSQL mandiri. Riwayat Git bukan pengganti backup database atau media.
 
 ## Prinsip data
 
@@ -22,29 +23,29 @@ mandiri.
 
 ## Tabel aplikasi
 
-| Tabel                          | Tujuan dan aturan utama                                                                                                                                                               |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `admin_profiles`               | Akun CMS: UUID, email unik, hash password `scrypt`, nama tampilan, role `admin`/`technical_admin`, serta status aktif.                                                                |
-| `admin_sessions`               | Sesi opaque: hash token unik, expiry, dan FK cascade ke profil. Token plaintext hanya di cookie `HttpOnly`.                                                                           |
-| `site_settings`                | Satu baris pengaturan/template KGJ, termasuk cabang Link Bio utama.                                                                                                                   |
-| `content_sections`             | Susunan section bersama atau per cabang, visibilitas, jarak, divider, dan judul publik.                                                                                               |
-| `page_blocks`                  | Susunan kustom per cabang: satu referensi tervalidasi ke section, assignment produk, atau tautan per blok.                                                                            |
-| `branch_page_builder_layouts`  | Draft dan versi terbit blok builder per cabang, termasuk revision untuk mencegah dua editor saling menimpa; konfigurasi JSON selalu divalidasi server sebelum disimpan atau dirender. |
-| `form_submissions`             | Respons form publik terenkripsi, ringkasan identitas terenkripsi opsional, snapshot schema/form, cabang, CTA produk, serta token hash/waktu klik lanjut WhatsApp; bukan tabel event atau audit.                                 |
-| `form_submission_deliveries`   | Status dan snapshot tujuan salinan Google Sheets untuk satu respons; tidak menyimpan nilai form, dan ikut terhapus ketika respons mencapai retensi.                                   |
-| `google_sheet_setup_states` | Status setup header per hash tujuan Spreadsheet dan tab, beserta header yang diharapkan untuk rekonsiliasi timeout. Tidak menyimpan jawaban customer. |
-| `branches`                     | Nama, slug unik, nomor WhatsApp, profil override, logo, status, dan urutan cabang.                                                                                                    |
-| `products`                     | Kategori produk bersama; slug adalah kategori tracking yang stabil.                                                                                                                   |
-| `product_branches`             | Assignment produk–cabang yang unik, override CTA/pesan/event Meta, status, dan urutan.                                                                                                |
-| `campaigns`                    | Kampanye scope cabang, gambar banner, periode, URL, status, dan urutan.                                                                                                               |
-| `links`                        | Tautan sekunder/sosial atau CTA custom per cabang dengan status, urutan, gaya tombol, ikon, dan event Meta opsional.                                                                  |
-| `faqs`                         | FAQ bersama atau per cabang, dengan fallback template pada pembacaan publik.                                                                                                          |
-| `gallery_items`                | Gambar galeri wajib milik satu cabang; tidak memiliki CTA atau hubungan produk.                                                                                                       |
-| `branch_review_sources`        | Satu konfigurasi sumber ulasan Google/Firecrawl per cabang.                                                                                                                           |
-| `branch_google_reviews`        | Ulasan hasil import, terjemahan, status tampilan, pilihan manual, dan urutan.                                                                                                         |
-| `branch_meta_tracking_configs` | Konfigurasi Meta per cabang. Token CAPI dan Test Event Code terenkripsi.                                                                                                              |
-| `events`                       | Event internal anonim/pseudonim `PageView`, `Contact`, dan `LinkClick`, termasuk attribution dan snapshot historis.                                                                   |
-| `audit_logs`                   | Audit mutation tersanitasi tanpa credential, token, atau data customer.                                                                                                               |
+| Tabel                          | Tujuan dan aturan utama                                                                                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin_profiles`               | Akun CMS: UUID, email unik, hash password `scrypt`, nama tampilan, role `admin`/`technical_admin`, serta status aktif.                                                                          |
+| `admin_sessions`               | Sesi opaque: hash token unik, expiry, dan FK cascade ke profil. Token plaintext hanya di cookie `HttpOnly`.                                                                                     |
+| `site_settings`                | Satu baris pengaturan/template KGJ, termasuk cabang Link Bio utama.                                                                                                                             |
+| `content_sections`             | Susunan section bersama atau per cabang, visibilitas, jarak, divider, dan judul publik.                                                                                                         |
+| `page_blocks`                  | Susunan kustom per cabang: satu referensi tervalidasi ke section, assignment produk, atau tautan per blok.                                                                                      |
+| `branch_page_builder_layouts`  | Draft dan versi terbit blok builder per cabang, termasuk revision untuk mencegah dua editor saling menimpa; konfigurasi JSON selalu divalidasi server sebelum disimpan atau dirender.           |
+| `form_submissions`             | Respons form publik terenkripsi, ringkasan identitas terenkripsi opsional, snapshot schema/form, cabang, CTA produk, serta token hash/waktu klik lanjut WhatsApp; bukan tabel event atau audit. |
+| `form_submission_deliveries`   | Status dan snapshot tujuan salinan Google Sheets untuk satu respons; tidak menyimpan nilai form, dan ikut terhapus ketika respons mencapai retensi.                                             |
+| `google_sheet_setup_states`    | Status setup header per hash tujuan Spreadsheet dan tab, beserta header yang diharapkan untuk rekonsiliasi timeout. Tidak menyimpan jawaban customer.                                           |
+| `branches`                     | Nama, slug unik, nomor WhatsApp, profil override, logo, status, dan urutan cabang.                                                                                                              |
+| `products`                     | Kategori produk bersama; slug adalah kategori tracking yang stabil.                                                                                                                             |
+| `product_branches`             | Assignment produk–cabang yang unik, override CTA/pesan/event Meta, status, dan urutan.                                                                                                          |
+| `campaigns`                    | Kampanye scope cabang, gambar banner, periode, URL, status, dan urutan.                                                                                                                         |
+| `links`                        | Tautan sekunder/sosial atau CTA custom per cabang dengan status, urutan, gaya tombol, ikon, dan event Meta opsional.                                                                            |
+| `faqs`                         | FAQ bersama atau per cabang, dengan fallback template pada pembacaan publik.                                                                                                                    |
+| `gallery_items`                | Gambar galeri wajib milik satu cabang; tidak memiliki CTA atau hubungan produk.                                                                                                                 |
+| `branch_review_sources`        | Satu konfigurasi sumber ulasan Google/Firecrawl per cabang.                                                                                                                                     |
+| `branch_google_reviews`        | Ulasan hasil import, terjemahan, status tampilan, pilihan manual, dan urutan.                                                                                                                   |
+| `branch_meta_tracking_configs` | Konfigurasi Meta per cabang. Token CAPI dan Test Event Code terenkripsi.                                                                                                                        |
+| `events`                       | Event internal anonim/pseudonim `PageView`, `Contact`, dan `LinkClick`, termasuk attribution dan snapshot historis.                                                                             |
+| `audit_logs`                   | Audit mutation tersanitasi tanpa credential, token, atau data customer.                                                                                                                         |
 
 `site_settings.id` memakai UUID singleton
 `00000000-0000-0000-0000-000000000001`. FK konten memakai `RESTRICT` untuk
@@ -149,6 +150,8 @@ pernah menjalankannya. Deploy memeriksa keberadaan schema minimum dan gagal
 aman bila target belum dimigrasikan.
 
 ## Retensi
+
+`form_meta_tracking_configs` menyimpan revisi kredensial Meta khusus Form secara terenkripsi, terikat pada cabang dan ID blok. Draft dan publikasi hanya menyimpan referensi dan Pixel ID; respons menyimpan referensi revisi untuk pengiriman CAPI. Revisi tidak dihapus saat konfigurasi diganti agar respons yang sudah tersimpan tetap konsisten. Migrasi 0014 hanya menambahkan tabel, RLS, dan hak akses aplikasi.
 
 Event internal disimpan maksimal 24 bulan dan respons form maksimal 180 hari.
 Endpoint retention terautentikasi menghapus batch maksimal 500 baris per jenis

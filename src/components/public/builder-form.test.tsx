@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BuilderForm } from "./builder-form";
 
@@ -52,6 +52,7 @@ const product = {
 };
 
 describe("BuilderForm", () => {
+  afterEach(() => vi.restoreAllMocks());
   beforeEach(() => {
     HTMLDialogElement.prototype.showModal = function showModal() {
       this.setAttribute("open", "");
@@ -95,7 +96,7 @@ describe("BuilderForm", () => {
     fireEvent.click(continueLink);
     await waitFor(() =>
       expect(global.fetch).toHaveBeenLastCalledWith(
-        "/api/forms/pusat/3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4/continue",
+        "/api/form-followups/pusat/3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4/continue",
         expect.objectContaining({
           method: "POST",
           keepalive: true,
@@ -103,6 +104,143 @@ describe("BuilderForm", () => {
         }),
       ),
     );
+  });
+
+  it("sends the start event only once without form answers", () => {
+    const tracking = vi.fn();
+    window.addEventListener("kgj:form-submitted", tracking);
+    render(
+      <BuilderForm
+        block={{ ...block, startMetaEventName: "FormStarted" }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    const input = screen.getByLabelText("Nama *");
+    fireEvent.change(input, { target: { value: "Nadia" } });
+    fireEvent.change(input, { target: { value: "Nadia 2" } });
+    expect(tracking).toHaveBeenCalledTimes(1);
+    const detail = (tracking.mock.calls[0][0] as CustomEvent).detail;
+    expect(detail).toMatchObject({ eventName: "FormStarted", stage: "start" });
+    expect(JSON.stringify(detail)).not.toContain("Nadia");
+    window.removeEventListener("kgj:form-submitted", tracking);
+  });
+
+  it("keeps a disabled Form from falling back to branch Meta on WhatsApp", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          whatsappUrl: "https://wa.me/628111111111",
+          ctaLabel: "Chat",
+          metaConfig: { mode: "disabled" },
+        }),
+      ),
+    );
+    render(
+      <BuilderForm
+        block={{ ...block, metaConfig: { mode: "disabled" } }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("link", { name: "Lanjut ke WhatsApp" }),
+    ).toHaveAttribute("data-form-meta-override", "true");
+  });
+
+  it("offers a fallback and schedules automatic navigation only after a successful save", async () => {
+    const timer = vi.spyOn(window, "setTimeout");
+    const clearTimer = vi.spyOn(window, "clearTimeout");
+    const { unmount } = render(
+      <BuilderForm
+        block={{ ...block, autoWhatsapp: true }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("link", { name: "Lanjut ke WhatsApp" }),
+    ).toHaveAttribute("href", "https://wa.me/628111111111");
+    expect(within(dialog).queryByText("Nanti saja")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(timer).toHaveBeenCalledWith(expect.any(Function), 1500),
+    );
+    const timerIndex = timer.mock.calls.findIndex((args) => args[1] === 1500);
+    const scheduledTimer = timer.mock.results[timerIndex]?.value;
+    const fallback = within(dialog).getByRole("link", {
+      name: "Lanjut ke WhatsApp",
+    });
+    fallback.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(fallback);
+    expect(clearTimer).toHaveBeenCalledWith(scheduledTimer);
+    unmount();
+  });
+
+  it("keeps the automatic WhatsApp transition scheduled when the dialog closes", async () => {
+    const timer = vi.spyOn(window, "setTimeout");
+    const clearTimer = vi.spyOn(window, "clearTimeout");
+    render(
+      <BuilderForm
+        block={{ ...block, autoWhatsapp: true }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const timerIndex = timer.mock.calls.findIndex((args) => args[1] === 1500);
+    const scheduledTimer = timer.mock.results[timerIndex]?.value;
+    expect(scheduledTimer).toBeDefined();
+    fireEvent(dialog, new Event("close"));
+    expect(clearTimer).not.toHaveBeenCalledWith(scheduledTimer);
+  });
+
+  it("does not navigate after a failed save", async () => {
+    const timer = vi.spyOn(window, "setTimeout");
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ ok: false, error: { message: "Gagal menyimpan" } }),
+        ),
+      );
+    render(
+      <BuilderForm
+        block={{ ...block, autoWhatsapp: true }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Gagal menyimpan",
+    );
+    expect(timer).not.toHaveBeenCalledWith(expect.any(Function), 1500);
   });
 
   it("uses the saved form event identity and selected branch for follow-up tracking", async () => {
@@ -130,7 +268,7 @@ describe("BuilderForm", () => {
         product={{
           ...product,
           branches: [
-            { ...product.branches[0], id: "other-branch" },
+            { ...product.branches[0], id: "other-branch", slug: "other" },
             product.branches[0],
           ],
         }}
@@ -156,6 +294,134 @@ describe("BuilderForm", () => {
       screen.getAllByRole("link", { name: "Lanjut ke WhatsApp" })[0],
     ).toHaveAttribute("data-track-branch-id", block.assignmentId);
     window.removeEventListener("kgj:form-submitted", submitted);
+  });
+
+  it("uses the submitted CTA context if the Form was republished while open", async () => {
+    const tracking = vi.fn();
+    window.addEventListener("kgj:form-submitted", tracking);
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          whatsappUrl: "https://wa.me/628111111111",
+          ctaLabel: "Chat",
+          trackingContext: {
+            assignmentId: "new-assignment",
+            branchId: "branch-real",
+            branchName: "Pusat",
+            productId: "new-product",
+            productSlug: "new-category",
+          },
+          metaTracking: {
+            eventId: "id",
+            eventName: "Lead",
+            trackingToken: "token",
+          },
+        }),
+      ),
+    );
+    render(<BuilderForm block={block} branchSlug="pusat" product={product} />);
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect((tracking.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
+      assignmentId: "new-assignment",
+      branchId: "branch-real",
+      productId: "new-product",
+      productSlug: "new-category",
+    });
+    expect(
+      within(dialog).getByRole("link", { name: "Lanjut ke WhatsApp" }),
+    ).toHaveAttribute("data-track-branch-id", "branch-real");
+    window.removeEventListener("kgj:form-submitted", tracking);
+  });
+
+  it("emits the configured popup event only once when the dialog opens", async () => {
+    const tracking = vi.fn();
+    window.addEventListener("kgj:form-submitted", tracking);
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          whatsappUrl: "https://wa.me/628111111111",
+          ctaLabel: "Chat",
+          thankYouMetaTracking: {
+            eventId: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            eventName: "CompleteRegistration",
+            trackingToken: "token",
+          },
+        }),
+      ),
+    );
+    render(
+      <BuilderForm
+        block={{ ...block, thankYouMetaEventName: "CompleteRegistration" }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    await screen.findByRole("dialog");
+    await waitFor(() => expect(tracking).toHaveBeenCalledTimes(1));
+    expect((tracking.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
+      eventName: "CompleteRegistration",
+      formId: block.id,
+    });
+    window.removeEventListener("kgj:form-submitted", tracking);
+  });
+
+  it("emits the WhatsApp event only once when the visitor uses the fallback", async () => {
+    const tracking = vi.fn();
+    window.addEventListener("kgj:form-submitted", tracking);
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          whatsappUrl: "https://wa.me/628111111111",
+          ctaLabel: "Chat",
+          whatsappMetaTracking: {
+            eventId: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            eventName: "Contact",
+            trackingToken: "token",
+          },
+        }),
+      ),
+    );
+    render(
+      <BuilderForm
+        block={{ ...block, whatsappMetaEventName: "Contact" }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nama *"), {
+      target: { value: "Nadia" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Kirim data" }).closest("form")!,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const link = within(dialog).getByRole("link", {
+      name: "Lanjut ke WhatsApp",
+    });
+    link.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(link);
+    fireEvent.click(link);
+    expect(tracking).toHaveBeenCalledTimes(1);
+    expect((tracking.mock.calls[0][0] as CustomEvent).detail).toMatchObject({
+      eventName: "Contact",
+      stage: "whatsapp",
+    });
+    window.removeEventListener("kgj:form-submitted", tracking);
   });
 
   it("renders the configured submit button layout", () => {

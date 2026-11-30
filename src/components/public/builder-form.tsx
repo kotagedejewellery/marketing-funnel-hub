@@ -1,11 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PageBuilderBlock } from "@/modules/page-builder/schema";
 import type { PublicContent } from "@/modules/public-content/data";
 
 type FormBlock = Extract<PageBuilderBlock, { type: "form" }>;
+type FormTrackingContext = {
+  assignmentId: string;
+  branchId: string;
+  branchName: string;
+  productId: string;
+  productSlug: string;
+  ctaMetaEvent?: string | null;
+};
 
 export function BuilderForm({
   block,
@@ -21,15 +29,87 @@ export function BuilderForm({
     url: string;
     label: string;
     continuationToken: string | null;
+    suppressDefaultMeta: boolean;
+    tracking: FormTrackingContext;
   } | null>(null);
   const [thankYouOpen, setThankYouOpen] = useState(false);
   const thankYouDialogRef = useRef<HTMLDialogElement>(null);
+  const redirectTimerRef = useRef<number | null>(null);
+  const thankYouEventRef = useRef<{
+    eventId: string;
+    eventName: string;
+    trackingToken: string;
+  } | null>(null);
+  const whatsappEventRef = useRef<{
+    eventId: string;
+    eventName: string;
+    trackingToken: string;
+  } | null>(null);
   const [pending, setPending] = useState(false);
+  const startedRef = useRef(false);
+  const metaConfigRef = useRef(block.metaConfig);
+  const formBranch = product.branches.find((item) => item.slug === branchSlug);
+  const trackingRef = useRef<FormTrackingContext>({
+    assignmentId: block.assignmentId,
+    branchId: formBranch?.id ?? block.assignmentId,
+    branchName: formBranch?.name ?? "",
+    productId: product.id,
+    productSlug: product.slug,
+    ctaMetaEvent: formBranch?.metaEventName ?? null,
+  });
+
+  const sendWhatsappEvent = useCallback(() => {
+    const event = whatsappEventRef.current;
+    if (!event) return;
+    whatsappEventRef.current = null;
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          ...event,
+          stage: "whatsapp",
+          formId: block.id,
+          branchSlug,
+          ...trackingRef.current,
+          metaConfig: metaConfigRef.current,
+        },
+      }),
+    );
+  }, [block.id, branchSlug]);
 
   useEffect(() => {
     if (!thankYouOpen || !thankYouDialogRef.current?.showModal) return;
     if (!thankYouDialogRef.current.open) thankYouDialogRef.current.showModal();
-  }, [thankYouOpen]);
+    const event = thankYouEventRef.current;
+    if (event) {
+      thankYouEventRef.current = null;
+      window.dispatchEvent(
+        new CustomEvent("kgj:form-submitted", {
+          detail: {
+            ...event,
+            formId: block.id,
+            branchSlug,
+            ...trackingRef.current,
+            metaConfig: metaConfigRef.current,
+          },
+        }),
+      );
+    }
+  }, [thankYouOpen, block.id, branchSlug]);
+
+  useEffect(() => {
+    if (!block.autoWhatsapp || !destination) return;
+    redirectTimerRef.current = window.setTimeout(() => {
+      redirectTimerRef.current = null;
+      sendWhatsappEvent();
+      window.location.assign(destination.url);
+    }, 1500);
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+  }, [block.autoWhatsapp, destination, sendWhatsappEvent]);
 
   async function submit(formData: FormData) {
     setPending(true);
@@ -61,7 +141,19 @@ export function BuilderForm({
           eventName: string;
           trackingToken: string;
         };
+        thankYouMetaTracking?: {
+          eventId: string;
+          eventName: string;
+          trackingToken: string;
+        };
+        whatsappMetaTracking?: {
+          eventId: string;
+          eventName: string;
+          trackingToken: string;
+        };
         error?: { message?: string };
+        metaConfig?: FormBlock["metaConfig"];
+        trackingContext?: FormTrackingContext;
       };
       if (!result.ok || !result.whatsappUrl || !result.ctaLabel) {
         setMessage(
@@ -69,11 +161,20 @@ export function BuilderForm({
         );
         return;
       }
+      trackingRef.current = result.trackingContext ?? trackingRef.current;
       setDestination({
         url: result.whatsappUrl,
         label: result.ctaLabel,
         continuationToken: result.continuationToken ?? null,
+        suppressDefaultMeta: Boolean(
+          result.whatsappMetaTracking ||
+          (result.metaConfig && result.metaConfig.mode !== "inherit"),
+        ),
+        tracking: trackingRef.current,
       });
+      thankYouEventRef.current = result.thankYouMetaTracking ?? null;
+      metaConfigRef.current = result.metaConfig;
+      whatsappEventRef.current = result.whatsappMetaTracking ?? null;
       if (result.metaTracking) {
         window.dispatchEvent(
           new CustomEvent("kgj:form-submitted", {
@@ -83,8 +184,8 @@ export function BuilderForm({
               trackingToken: result.metaTracking.trackingToken,
               formId: block.id,
               branchSlug,
-              assignmentId: block.assignmentId,
-              productId: product.id,
+              ...trackingRef.current,
+              metaConfig: metaConfigRef.current,
             },
           }),
         );
@@ -104,8 +205,13 @@ export function BuilderForm({
   const continueLabel = block.continueLabel ?? "Lanjut ke WhatsApp";
 
   function recordWhatsappContinuation() {
+    if (redirectTimerRef.current !== null) {
+      window.clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+    sendWhatsappEvent();
     if (!destination?.continuationToken) return;
-    void fetch(`/api/forms/${branchSlug}/${block.id}/continue`, {
+    void fetch(`/api/form-followups/${branchSlug}/${block.id}/continue`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -123,11 +229,20 @@ export function BuilderForm({
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {thankYouMessage}
           </p>
-          <article data-track-product-id={product.id} className="mt-4">
+          <article
+            data-track-product-id={destination.tracking.productId}
+            data-track-product-slug={destination.tracking.productSlug}
+            data-track-branch-name={destination.tracking.branchName}
+            data-track-cta-meta-event={destination.tracking.ctaMetaEvent ?? ""}
+            className="mt-4"
+          >
             <a
               href={destination.url}
               data-track="whatsapp"
-              data-track-branch-id={block.assignmentId}
+              data-form-meta-override={
+                destination.suppressDefaultMeta ? "true" : undefined
+              }
+              data-track-branch-id={destination.tracking.branchId}
               onClick={recordWhatsappContinuation}
               className="flex min-h-14 items-center justify-center rounded-full bg-[#0e0d0d] px-5 font-bold text-[var(--primary-foreground)] focus-visible:outline-2 focus-visible:outline-offset-2"
             >
@@ -155,24 +270,43 @@ export function BuilderForm({
             >
               {thankYouMessage}
             </p>
-            <article data-track-product-id={product.id} className="mt-6">
+            {block.autoWhatsapp && (
+              <p role="status" className="mt-2 text-sm text-muted-foreground">
+                Menghubungkan ke WhatsApp. Jika tidak terbuka, gunakan tombol di
+                bawah.
+              </p>
+            )}
+            <article
+              data-track-product-id={destination.tracking.productId}
+              data-track-product-slug={destination.tracking.productSlug}
+              data-track-branch-name={destination.tracking.branchName}
+              data-track-cta-meta-event={
+                destination.tracking.ctaMetaEvent ?? ""
+              }
+              className="mt-6"
+            >
               <a
                 href={destination.url}
                 data-track="whatsapp"
-                data-track-branch-id={block.assignmentId}
+                data-form-meta-override={
+                  destination.suppressDefaultMeta ? "true" : undefined
+                }
+                data-track-branch-id={destination.tracking.branchId}
                 onClick={recordWhatsappContinuation}
                 className="flex min-h-14 items-center justify-center rounded-full bg-[#0e0d0d] px-5 font-bold text-[var(--primary-foreground)] focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 {continueLabel}
               </a>
             </article>
-            <button
-              type="button"
-              onClick={() => thankYouDialogRef.current?.close()}
-              className="mt-3 min-h-11 w-full rounded-full px-5 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              Nanti saja
-            </button>
+            {!block.autoWhatsapp && (
+              <button
+                type="button"
+                onClick={() => thankYouDialogRef.current?.close()}
+                className="mt-3 min-h-11 w-full rounded-full px-5 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Nanti saja
+              </button>
+            )}
           </div>
         </dialog>
       </>
@@ -195,6 +329,25 @@ export function BuilderForm({
   return (
     <form
       action={submit}
+      onChange={() => {
+        if (startedRef.current || !block.startMetaEventName) return;
+        startedRef.current = true;
+        window.dispatchEvent(
+          new CustomEvent("kgj:form-submitted", {
+            detail: {
+              eventId: crypto.randomUUID(),
+              eventName: block.startMetaEventName,
+              stage: "start",
+              formId: block.id,
+              branchSlug,
+              assignmentId: block.assignmentId,
+              productId: product.id,
+              branchId: formBranch?.id ?? block.assignmentId,
+              metaConfig: block.metaConfig,
+            },
+          }),
+        );
+      }}
       aria-labelledby={showTitle ? titleId : undefined}
       aria-label={showTitle ? undefined : block.title}
       className="rounded-2xl bg-card p-5"

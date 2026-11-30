@@ -2,10 +2,13 @@ import "server-only";
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
-import { branchMetaTrackingConfigs } from "@/lib/db/schema";
+import {
+  branchMetaTrackingConfigs,
+  formMetaTrackingConfigs,
+} from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server";
 import {
   parseMetaCtaEventName,
@@ -78,6 +81,39 @@ function decryptMetaCapiToken(value: string) {
     decipher.update(Buffer.from(encryptedValue, "base64url")),
     decipher.final(),
   ]).toString("utf8");
+}
+
+export async function loadFormMetaTrackingConfig(
+  branchId: string,
+  formId: string,
+  config:
+    { mode: "inherit" | "disabled" | "custom"; configId?: string } | undefined,
+): Promise<ServerMetaTrackingConfig> {
+  if (!config || config.mode === "inherit")
+    return loadServerMetaTrackingConfig(branchId);
+  if (config.mode === "disabled")
+    return { pixelId: null, whatsappCtaMetaEvent: null, capiAccessToken: null };
+  const [stored] = await getDatabase()
+    .select()
+    .from(formMetaTrackingConfigs)
+    .where(
+      and(
+        eq(formMetaTrackingConfigs.id, config.configId ?? ""),
+        eq(formMetaTrackingConfigs.branchId, branchId),
+        eq(formMetaTrackingConfigs.formBlockId, formId),
+      ),
+    )
+    .limit(1);
+  if (!stored)
+    return { pixelId: null, whatsappCtaMetaEvent: null, capiAccessToken: null };
+  return {
+    pixelId: stored.pixelId,
+    whatsappCtaMetaEvent: null,
+    capiAccessToken: decryptMetaCapiToken(stored.capiAccessTokenEncrypted),
+    capiTestEventCode: stored.capiTestEventCodeEncrypted
+      ? decryptMetaCapiToken(stored.capiTestEventCodeEncrypted)
+      : null,
+  };
 }
 
 export function isMetaCapiTokenDecryptable(value: string | null) {

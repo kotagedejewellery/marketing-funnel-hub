@@ -130,7 +130,11 @@ describe("TrackingBehavior", () => {
   it("sends a CTA-specific custom event to Pixel while keeping Contact internal", () => {
     const { getByRole } = render(
       <main id="main-content">
-        <article data-track-product-id="product-1">
+        <article
+          data-track-product-id="product-1"
+          data-track-product-slug="wedding-ring"
+          data-track-branch-name="Pusat"
+        >
           <a
             href="https://wa.me/628123456789"
             data-track="whatsapp"
@@ -232,7 +236,8 @@ describe("TrackingBehavior", () => {
           trackingToken: "tracking-token",
           formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
           branchSlug: "pusat",
-          assignmentId: "branch-1",
+          assignmentId: "assignment-1",
+          branchId: "branch-1",
           productId: "product-1",
         },
       }),
@@ -246,16 +251,57 @@ describe("TrackingBehavior", () => {
       { eventID: eventId },
     );
     expect(fetch).toHaveBeenLastCalledWith(
-      "/api/forms/pusat/3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4/tracking",
+      "/api/form-followups/pusat/3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4/tracking",
       expect.objectContaining({
         method: "POST",
         keepalive: true,
         body: JSON.stringify({
           eventId,
           trackingToken: "tracking-token",
+          pagePath: window.location.pathname,
+          eventName: "Lead",
+          pixelId: "123456",
+          assignmentId: "assignment-1",
         }),
       }),
     );
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
+          eventName: "Lead",
+          trackingToken: "tracking-token",
+          formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+          metaConfig: { mode: "custom", pixelId: "987654" },
+        },
+      }),
+    );
+    expect(pixel).toHaveBeenLastCalledWith(
+      "trackSingle",
+      "987654",
+      "Lead",
+      expect.any(Object),
+      { eventID: eventId },
+    );
+    const calls = pixel.mock.calls.length;
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
+          eventName: "Lead",
+          trackingToken: "tracking-token",
+          formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+          metaConfig: { mode: "disabled" },
+        },
+      }),
+    );
+    expect(pixel).toHaveBeenCalledTimes(calls);
   });
 
   it("waits no more than 500 ms for the first _fbp before sending PageView", () => {

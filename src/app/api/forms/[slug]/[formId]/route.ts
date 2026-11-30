@@ -146,6 +146,8 @@ export async function POST(
   const [assignment] = await db
     .select({
       id: productBranches.id,
+      productId: products.id,
+      metaEventName: productBranches.metaEventName,
       name: products.name,
       category: products.slug,
       ctaLabel: productBranches.ctaLabel,
@@ -178,6 +180,12 @@ export async function POST(
   const metaTracking = form.metaEventName
     ? { eventId: randomUUID(), eventName: form.metaEventName }
     : null;
+  const thankYouMetaTracking = form.thankYouMetaEventName
+    ? { eventId: randomUUID(), eventName: form.thankYouMetaEventName }
+    : null;
+  const whatsappMetaTracking = form.whatsappMetaEventName
+    ? { eventId: randomUUID(), eventName: form.whatsappMetaEventName }
+    : null;
   let googleSheetsDeliveryId: string | null = null;
   try {
     googleSheetsDeliveryId = await db.transaction(async (tx) => {
@@ -190,12 +198,27 @@ export async function POST(
           formTitle: form.title,
           formSchema: {
             fields: form.fields,
+            ...(form.metaConfig && { metaConfig: form.metaConfig }),
             ...(form.responseIdentity && {
               responseIdentity: form.responseIdentity,
             }),
             ...(metaTracking && {
               metaTracking: {
                 ...metaTracking,
+                productCategory: assignment.category,
+                branchName: branch.name,
+              },
+            }),
+            ...(thankYouMetaTracking && {
+              thankYouMetaTracking: {
+                ...thankYouMetaTracking,
+                productCategory: assignment.category,
+                branchName: branch.name,
+              },
+            }),
+            ...(whatsappMetaTracking && {
+              whatsappMetaTracking: {
+                ...whatsappMetaTracking,
                 productCategory: assignment.category,
                 branchName: branch.name,
               },
@@ -246,8 +269,29 @@ export async function POST(
       whatsappUrl: destination.whatsappUrl,
       ctaLabel: destination.ctaLabel,
       continuationToken,
+      trackingContext: {
+        assignmentId: assignment.id,
+        branchId: branch.id,
+        branchName: branch.name,
+        productId: assignment.productId,
+        productSlug: assignment.category,
+        ctaMetaEvent: assignment.metaEventName,
+      },
+      ...(form.metaConfig && { metaConfig: form.metaConfig }),
       ...(metaTracking && {
         metaTracking: { ...metaTracking, trackingToken: continuationToken },
+      }),
+      ...(thankYouMetaTracking && {
+        thankYouMetaTracking: {
+          ...thankYouMetaTracking,
+          trackingToken: continuationToken,
+        },
+      }),
+      ...(whatsappMetaTracking && {
+        whatsappMetaTracking: {
+          ...whatsappMetaTracking,
+          trackingToken: continuationToken,
+        },
       }),
     },
     { headers: { "Cache-Control": "no-store" } },

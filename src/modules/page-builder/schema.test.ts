@@ -416,6 +416,34 @@ describe("Branch Page Builder schema", () => {
       });
   });
 
+  it("preserves disabled form tracking events when the draft is parsed again", () => {
+    const input = [
+      {
+        id,
+        type: "form",
+        width: "full",
+        isVisible: true,
+        title: "Form",
+        assignmentId: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        metaEventName: null,
+        thankYouMetaEventName: null,
+        fields: [
+          {
+            id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            name: "nama",
+            label: "Nama",
+            type: "text",
+            required: true,
+          },
+        ],
+      },
+    ];
+    const first = pageBuilderBlocksSchema.safeParse(input);
+    expect(first.success).toBe(true);
+    if (first.success)
+      expect(pageBuilderBlocksSchema.safeParse(first.data).success).toBe(true);
+  });
+
   it("accepts a Spreadsheet ID for a mapped Google Sheets destination", () => {
     const parsed = pageBuilderBlocksSchema.safeParse([
       {

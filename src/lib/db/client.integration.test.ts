@@ -6,6 +6,25 @@ vi.mock("server-only", () => ({}));
 import { createDatabaseClient } from "./client";
 
 describe("Drizzle database client", () => {
+  it("protects Form Meta credentials with the application role policy", async () => {
+    const connection = createDatabaseClient(process.env.DATABASE_URL, false);
+    try {
+      const rows = await connection.db.execute(sql`
+        select c.relrowsecurity as protected,
+          has_table_privilege(current_user, 'public.form_meta_tracking_configs', 'SELECT, INSERT') as allowed,
+          exists(select 1 from pg_policies where schemaname = 'public' and tablename = 'form_meta_tracking_configs' and policyname = 'kgj_app_access') as policy
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname = 'form_meta_tracking_configs'
+      `);
+      expect(rows[0]).toMatchObject({
+        protected: true,
+        allowed: true,
+        policy: true,
+      });
+    } finally {
+      await connection.close();
+    }
+  });
   it("permits the app role to maintain the protected sheet setup state", async () => {
     const connection = createDatabaseClient(process.env.DATABASE_URL, false);
     try {

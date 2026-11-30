@@ -35,6 +35,10 @@ next-env.d.ts
 # Deployment tooling
 .vercel/
 
+# Historical local Supabase CLI state
+/supabase/.temp/
+/supabase/.branches/
+
 # Local agent and design-tool output
 /graphify-out/
 /.impeccable/review/

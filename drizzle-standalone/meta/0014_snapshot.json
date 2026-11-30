@@ -1,6 +1,6 @@
 {
-  "id": "767ebdbd-7426-4fb3-808a-cd0fd64db537",
-  "prevId": "ee741169-ed66-47a4-abdc-7a269f257188",
+  "id": "4d09f39d-c698-41dd-8b7c-384193b5fe05",
+  "prevId": "b84ea790-1897-476d-8327-1d1e3e9ca106",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13,6 +13,18 @@
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "display_name": {
           "name": "display_name",
@@ -51,7 +63,15 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "admin_profiles_email_unique": {
+          "name": "admin_profiles_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "admin_profiles_role_check": {
@@ -59,6 +79,95 @@
           "value": "\"admin_profiles\".\"role\" in ('admin', 'technical_admin')"
         }
       },
+      "isRLSEnabled": true
+    },
+    "public.admin_sessions": {
+      "name": "admin_sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "admin_sessions_admin_expires_idx": {
+          "name": "admin_sessions_admin_expires_idx",
+          "columns": [
+            {
+              "expression": "admin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "admin_sessions_admin_id_admin_profiles_id_fk": {
+          "name": "admin_sessions_admin_id_admin_profiles_id_fk",
+          "tableFrom": "admin_sessions",
+          "tableTo": "admin_profiles",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "admin_sessions_token_hash_unique": {
+          "name": "admin_sessions_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "public.audit_logs": {
@@ -367,6 +476,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "capi_test_event_code_encrypted": {
+          "name": "capi_test_event_code_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cta_meta_event": {
+          "name": "cta_meta_event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "page_view_enabled": {
           "name": "page_view_enabled",
           "type": "boolean",
@@ -421,13 +542,98 @@
         },
         "branch_meta_tracking_configs_custom_values_check": {
           "name": "branch_meta_tracking_configs_custom_values_check",
-          "value": "(\"branch_meta_tracking_configs\".\"mode\" = 'custom' and \"branch_meta_tracking_configs\".\"pixel_id\" is not null and \"branch_meta_tracking_configs\".\"dataset_id\" is not null and \"branch_meta_tracking_configs\".\"capi_access_token_encrypted\" is not null) or (\"branch_meta_tracking_configs\".\"mode\" <> 'custom' and \"branch_meta_tracking_configs\".\"pixel_id\" is null and \"branch_meta_tracking_configs\".\"dataset_id\" is null and \"branch_meta_tracking_configs\".\"capi_access_token_encrypted\" is null)"
+          "value": "(\"branch_meta_tracking_configs\".\"mode\" = 'custom' and \"branch_meta_tracking_configs\".\"pixel_id\" is not null and \"branch_meta_tracking_configs\".\"dataset_id\" is not null and \"branch_meta_tracking_configs\".\"capi_access_token_encrypted\" is not null) or (\"branch_meta_tracking_configs\".\"mode\" = 'inherit' and \"branch_meta_tracking_configs\".\"pixel_id\" is null and \"branch_meta_tracking_configs\".\"dataset_id\" is null and \"branch_meta_tracking_configs\".\"capi_access_token_encrypted\" is null) or (\"branch_meta_tracking_configs\".\"mode\" = 'disabled' and \"branch_meta_tracking_configs\".\"pixel_id\" is null and \"branch_meta_tracking_configs\".\"dataset_id\" is null and \"branch_meta_tracking_configs\".\"capi_access_token_encrypted\" is null and \"branch_meta_tracking_configs\".\"capi_test_event_code_encrypted\" is null)"
         },
         "branch_meta_tracking_configs_page_load_meta_event_check": {
           "name": "branch_meta_tracking_configs_page_load_meta_event_check",
-          "value": "\"branch_meta_tracking_configs\".\"page_load_meta_event\" is null or \"branch_meta_tracking_configs\".\"page_load_meta_event\" in ('PageView', 'ViewContent', 'AddToCart', 'AddToWishlist', 'InitiateCheckout', 'AddPaymentInfo', 'Purchase', 'Lead', 'CompleteRegistration', 'Contact')"
+          "value": "\"branch_meta_tracking_configs\".\"page_load_meta_event\" is null or \"branch_meta_tracking_configs\".\"page_load_meta_event\" = 'PageView'"
+        },
+        "branch_meta_tracking_configs_cta_meta_event_check": {
+          "name": "branch_meta_tracking_configs_cta_meta_event_check",
+          "value": "\"branch_meta_tracking_configs\".\"cta_meta_event\" is null or \"branch_meta_tracking_configs\".\"cta_meta_event\" in ('ViewContent', 'AddToCart', 'AddToWishlist', 'InitiateCheckout', 'AddPaymentInfo', 'Purchase', 'Lead', 'CompleteRegistration', 'Contact')"
         }
       },
+      "isRLSEnabled": true
+    },
+    "public.branch_page_builder_layouts": {
+      "name": "branch_page_builder_layouts",
+      "schema": "",
+      "columns": {
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "draft_blocks": {
+          "name": "draft_blocks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "published_blocks": {
+          "name": "published_blocks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "is_published": {
+          "name": "is_published",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "branch_page_builder_layouts_branch_id_branches_id_fk": {
+          "name": "branch_page_builder_layouts_branch_id_branches_id_fk",
+          "tableFrom": "branch_page_builder_layouts",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "public.branch_review_sources": {
@@ -1449,7 +1655,7 @@
       "checkConstraints": {
         "events_context_check": {
           "name": "events_context_check",
-          "value": "(\n        (\"events\".\"event_name\" = 'PageView' and \"events\".\"product_id\" is null and \"events\".\"product_category\" is null and \"events\".\"branch_id\" is null and \"events\".\"branch_name\" is null and \"events\".\"link_id\" is null and \"events\".\"link_label\" is null and \"events\".\"link_type\" is null and \"events\".\"cta\" is null)\n        or (\"events\".\"event_name\" = 'ViewContent' and \"events\".\"product_id\" is not null and \"events\".\"product_category\" is not null and \"events\".\"branch_id\" is null and \"events\".\"branch_name\" is null and \"events\".\"link_id\" is null and \"events\".\"link_label\" is null and \"events\".\"link_type\" is null and \"events\".\"cta\" is null)\n        or (\"events\".\"event_name\" = 'Contact' and \"events\".\"product_id\" is not null and \"events\".\"product_category\" is not null and \"events\".\"branch_id\" is not null and \"events\".\"branch_name\" is not null and \"events\".\"link_id\" is null and \"events\".\"link_label\" is null and \"events\".\"link_type\" is null and \"events\".\"cta\" = 'whatsapp')\n        or (\"events\".\"event_name\" = 'LinkClick' and \"events\".\"product_id\" is null and \"events\".\"product_category\" is null and \"events\".\"branch_id\" is not null and \"events\".\"branch_name\" is not null and \"events\".\"link_id\" is not null and \"events\".\"link_label\" is not null and \"events\".\"link_type\" in ('secondary', 'social') and \"events\".\"cta\" = 'link')\n      )"
+          "value": "(\n        (\"events\".\"event_name\" = 'PageView' and \"events\".\"product_id\" is null and \"events\".\"product_category\" is null and \"events\".\"branch_id\" is null and \"events\".\"branch_name\" is null and \"events\".\"link_id\" is null and \"events\".\"link_label\" is null and \"events\".\"link_type\" is null and \"events\".\"cta\" is null)\n        or (\"events\".\"event_name\" = 'ViewContent' and \"events\".\"product_id\" is not null and \"events\".\"product_category\" is not null and \"events\".\"branch_id\" is null and \"events\".\"branch_name\" is null and \"events\".\"link_id\" is null and \"events\".\"link_label\" is null and \"events\".\"link_type\" is null and \"events\".\"cta\" is null)\n        or (\"events\".\"event_name\" = 'Contact' and \"events\".\"product_id\" is not null and \"events\".\"product_category\" is not null and \"events\".\"branch_id\" is not null and \"events\".\"branch_name\" is not null and \"events\".\"link_id\" is null and \"events\".\"link_label\" is null and \"events\".\"link_type\" is null and \"events\".\"cta\" = 'whatsapp')\n        or (\"events\".\"event_name\" = 'LinkClick' and \"events\".\"product_id\" is null and \"events\".\"product_category\" is null and \"events\".\"branch_id\" is not null and \"events\".\"branch_name\" is not null and \"events\".\"link_id\" is not null and \"events\".\"link_label\" is not null and \"events\".\"link_type\" in ('secondary', 'social', 'cta') and \"events\".\"cta\" = 'link')\n      )"
         },
         "events_device_type_check": {
           "name": "events_device_type_check",
@@ -1554,6 +1760,405 @@
           "tableTo": "branches",
           "columnsFrom": [
             "branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.form_meta_tracking_configs": {
+      "name": "form_meta_tracking_configs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "form_block_id": {
+          "name": "form_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pixel_id": {
+          "name": "pixel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "capi_access_token_encrypted": {
+          "name": "capi_access_token_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "capi_test_event_code_encrypted": {
+          "name": "capi_test_event_code_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "form_meta_tracking_configs_branch_id_branches_id_fk": {
+          "name": "form_meta_tracking_configs_branch_id_branches_id_fk",
+          "tableFrom": "form_meta_tracking_configs",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.form_submission_deliveries": {
+      "name": "form_submission_deliveries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "submission_id": {
+          "name": "submission_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "destination": {
+          "name": "destination",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "attempt_count": {
+          "name": "attempt_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_attempt_at": {
+          "name": "last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivered_at": {
+          "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "form_submission_deliveries_status_created_idx": {
+          "name": "form_submission_deliveries_status_created_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "form_submission_deliveries_submission_id_form_submissions_id_fk": {
+          "name": "form_submission_deliveries_submission_id_form_submissions_id_fk",
+          "tableFrom": "form_submission_deliveries",
+          "tableTo": "form_submissions",
+          "columnsFrom": [
+            "submission_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "form_submission_deliveries_submission_provider_unique": {
+          "name": "form_submission_deliveries_submission_provider_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "submission_id",
+            "provider"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "form_submission_deliveries_provider_check": {
+          "name": "form_submission_deliveries_provider_check",
+          "value": "\"form_submission_deliveries\".\"provider\" = 'google_sheets'"
+        },
+        "form_submission_deliveries_status_check": {
+          "name": "form_submission_deliveries_status_check",
+          "value": "\"form_submission_deliveries\".\"status\" in ('pending', 'delivering', 'delivered', 'failed', 'unknown')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.form_submissions": {
+      "name": "form_submissions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_branch_id": {
+          "name": "product_branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "form_block_id": {
+          "name": "form_block_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "form_title": {
+          "name": "form_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "form_schema": {
+          "name": "form_schema",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "values_encrypted": {
+          "name": "values_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "identity_summary_encrypted": {
+          "name": "identity_summary_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contact_search_hash": {
+          "name": "contact_search_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "continuation_token_hash": {
+          "name": "continuation_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "whatsapp_continued_at": {
+          "name": "whatsapp_continued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "submitted_at": {
+          "name": "submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "form_submissions_branch_form_submitted_idx": {
+          "name": "form_submissions_branch_form_submitted_idx",
+          "columns": [
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "form_block_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "submitted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "form_submissions_submitted_id_idx": {
+          "name": "form_submissions_submitted_id_idx",
+          "columns": [
+            {
+              "expression": "submitted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "form_submissions_contact_search_submitted_idx": {
+          "name": "form_submissions_contact_search_submitted_idx",
+          "columns": [
+            {
+              "expression": "contact_search_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "submitted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "form_submissions_branch_id_branches_id_fk": {
+          "name": "form_submissions_branch_id_branches_id_fk",
+          "tableFrom": "form_submissions",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "form_submissions_product_branch_id_product_branches_id_fk": {
+          "name": "form_submissions_product_branch_id_product_branches_id_fk",
+          "tableFrom": "form_submissions",
+          "tableTo": "product_branches",
+          "columnsFrom": [
+            "product_branch_id"
           ],
           "columnsTo": [
             "id"
@@ -1688,6 +2293,49 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
+    "public.google_sheet_setup_states": {
+      "name": "google_sheet_setup_states",
+      "schema": "",
+      "columns": {
+        "destination_key": {
+          "name": "destination_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expected_headers": {
+          "name": "expected_headers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "google_sheet_setup_status_check": {
+          "name": "google_sheet_setup_status_check",
+          "value": "\"google_sheet_setup_states\".\"status\" in ('preparing', 'unknown', 'ready')"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "public.links": {
       "name": "links",
       "schema": "",
@@ -1731,6 +2379,19 @@
         },
         "icon_key": {
           "name": "icon_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "button_style": {
+          "name": "button_style",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'primary'"
+        },
+        "meta_event_name": {
+          "name": "meta_event_name",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1808,7 +2469,222 @@
       "checkConstraints": {
         "links_type_check": {
           "name": "links_type_check",
-          "value": "\"links\".\"link_type\" in ('secondary', 'social')"
+          "value": "\"links\".\"link_type\" in ('secondary', 'social', 'cta')"
+        },
+        "links_button_style_check": {
+          "name": "links_button_style_check",
+          "value": "\"links\".\"button_style\" in ('primary', 'soft', 'outline')"
+        },
+        "links_meta_event_name_check": {
+          "name": "links_meta_event_name_check",
+          "value": "\"links\".\"meta_event_name\" is null or (\"links\".\"meta_event_name\" <> 'PageView' and \"links\".\"meta_event_name\" ~ '^[A-Za-z][A-Za-z0-9_]{0,99}$')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.page_blocks": {
+      "name": "page_blocks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section_key": {
+          "name": "section_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_branch_id": {
+          "name": "product_branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "link_id": {
+          "name": "link_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "page_blocks_branch_section_unique": {
+          "name": "page_blocks_branch_section_unique",
+          "columns": [
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "section_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"page_blocks\".\"kind\" = 'section'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "page_blocks_branch_product_unique": {
+          "name": "page_blocks_branch_product_unique",
+          "columns": [
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "product_branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"page_blocks\".\"kind\" = 'product'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "page_blocks_branch_link_unique": {
+          "name": "page_blocks_branch_link_unique",
+          "columns": [
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "link_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"page_blocks\".\"kind\" = 'link'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "page_blocks_branch_sort_idx": {
+          "name": "page_blocks_branch_sort_idx",
+          "columns": [
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "page_blocks_branch_id_branches_id_fk": {
+          "name": "page_blocks_branch_id_branches_id_fk",
+          "tableFrom": "page_blocks",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "page_blocks_product_branch_id_product_branches_id_fk": {
+          "name": "page_blocks_product_branch_id_product_branches_id_fk",
+          "tableFrom": "page_blocks",
+          "tableTo": "product_branches",
+          "columnsFrom": [
+            "product_branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "page_blocks_link_id_links_id_fk": {
+          "name": "page_blocks_link_id_links_id_fk",
+          "tableFrom": "page_blocks",
+          "tableTo": "links",
+          "columnsFrom": [
+            "link_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "page_blocks_kind_check": {
+          "name": "page_blocks_kind_check",
+          "value": "\"page_blocks\".\"kind\" in ('section', 'product', 'link')"
+        },
+        "page_blocks_reference_check": {
+          "name": "page_blocks_reference_check",
+          "value": "(\n        (\"page_blocks\".\"kind\" = 'section' and \"page_blocks\".\"section_key\" is not null and \"page_blocks\".\"product_branch_id\" is null and \"page_blocks\".\"link_id\" is null)\n        or (\"page_blocks\".\"kind\" = 'product' and \"page_blocks\".\"section_key\" is null and \"page_blocks\".\"product_branch_id\" is not null and \"page_blocks\".\"link_id\" is null)\n        or (\"page_blocks\".\"kind\" = 'link' and \"page_blocks\".\"section_key\" is null and \"page_blocks\".\"product_branch_id\" is null and \"page_blocks\".\"link_id\" is not null)\n      )"
         }
       },
       "isRLSEnabled": true
@@ -1869,6 +2745,12 @@
         },
         "cta_label": {
           "name": "cta_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "meta_event_name": {
+          "name": "meta_event_name",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1943,7 +2825,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "product_branches_meta_event_name_check": {
+          "name": "product_branches_meta_event_name_check",
+          "value": "\"product_branches\".\"meta_event_name\" is null or (\"product_branches\".\"meta_event_name\" <> 'PageView' and \"product_branches\".\"meta_event_name\" ~ '^[A-Za-z][A-Za-z0-9_]{0,99}$')"
+        }
+      },
       "isRLSEnabled": true
     },
     "public.products": {

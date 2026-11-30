@@ -37,6 +37,7 @@ import {
   type PageBuilderFormField,
 } from "@/modules/page-builder/schema";
 import { metaCtaEventNames } from "@/modules/tracking/meta-event";
+import { saveFormMetaCredentials } from "@/modules/page-builder/form-meta-actions";
 import {
   reconcileSheetColumns,
   sheetSetupFingerprint,
@@ -121,6 +122,7 @@ export function BranchPageBuilder({
   publishedAt: initialPublishedAt = null,
   privacyUrl = null,
   googleSheetsConfigured = false,
+  canManageFormMeta = false,
   googleSheetsServiceAccountEmail = null,
   initialConfigurationOpen = false,
   catalog,
@@ -137,6 +139,7 @@ export function BranchPageBuilder({
   publishedAt?: string | null;
   privacyUrl?: string | null;
   googleSheetsConfigured?: boolean;
+  canManageFormMeta?: boolean;
   googleSheetsServiceAccountEmail?: string | null;
   initialConfigurationOpen?: boolean;
   catalog: Catalog;
@@ -853,6 +856,7 @@ export function BranchPageBuilder({
                   thankYouMessage:
                     "Data Anda sudah kami terima. Lanjutkan ke WhatsApp untuk menghubungi cabang.",
                   continueLabel: "Lanjut ke WhatsApp",
+                  autoWhatsapp: true,
                   assignmentId: catalog.products.find(
                     (product) => product.assignment,
                   )!.assignment!.id,
@@ -1249,6 +1253,8 @@ export function BranchPageBuilder({
                   <FormEditor
                     key={selected.id}
                     form={selected}
+                    branchId={branchId}
+                    canManageFormMeta={canManageFormMeta}
                     products={catalog.products}
                     googleSheetsConfigured={googleSheetsConfigured}
                     googleSheetsServiceAccountEmail={
@@ -1637,6 +1643,8 @@ const formMetaEventOptions = metaCtaEventNames.filter(
 
 function FormEditor({
   form,
+  branchId,
+  canManageFormMeta,
   products,
   googleSheetsConfigured,
   googleSheetsServiceAccountEmail,
@@ -1646,6 +1654,8 @@ function FormEditor({
   onManageCta,
 }: {
   form: Extract<PageBuilderBlock, { type: "form" }>;
+  branchId: string;
+  canManageFormMeta: boolean;
   products: Catalog["products"];
   googleSheetsConfigured: boolean;
   googleSheetsServiceAccountEmail: string | null;
@@ -1672,6 +1682,27 @@ function FormEditor({
   const [checkingSheets, setCheckingSheets] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [copyEmailStatus, setCopyEmailStatus] = useState("");
+  const [pendingCustomMode, setPendingCustomMode] = useState<{
+    source: typeof form.metaConfig;
+  } | null>(null);
+  const metaMode =
+    pendingCustomMode && pendingCustomMode.source === form.metaConfig
+      ? "custom"
+      : (form.metaConfig?.mode ?? "inherit");
+  const [pixelInput, setPixelInput] = useState<{
+    source: typeof form.metaConfig;
+    value: string;
+  } | null>(null);
+  const metaPixelId =
+    pixelInput && pixelInput.source === form.metaConfig
+      ? pixelInput.value
+      : form.metaConfig?.mode === "custom"
+        ? form.metaConfig.pixelId
+        : "";
+  const [metaToken, setMetaToken] = useState("");
+  const [metaTestCode, setMetaTestCode] = useState("");
+  const [metaPending, setMetaPending] = useState(false);
+  const [metaMessage, setMetaMessage] = useState("");
   const [verifiedGoogleSheetsFingerprint, setVerifiedGoogleSheetsFingerprint] =
     useState<string | null>(null);
   const liveFormRef = useRef(form);
@@ -2517,7 +2548,179 @@ function FormEditor({
               )}
             </fieldset>
             <fieldset className="space-y-3 border-b border-border pb-4">
-              <legend className="font-semibold">Tracking submit form</legend>
+              <legend className="font-semibold">Tracking Form</legend>
+              <label className="block">
+                Sumber Meta Form
+                <select
+                  disabled={!canManageFormMeta || metaPending}
+                  value={metaMode}
+                  onChange={(event) => {
+                    const mode = event.target.value as
+                      "inherit" | "disabled" | "custom";
+                    setPendingCustomMode(
+                      mode === "custom" ? { source: form.metaConfig } : null,
+                    );
+                    setMetaMessage("");
+                    if (mode !== "custom")
+                      onChange({ metaConfig: { mode } }, "form-meta-config");
+                  }}
+                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                >
+                  <option value="inherit">Ikuti Meta cabang</option>
+                  <option value="custom">Meta khusus Form</option>
+                  <option value="disabled">Nonaktifkan Meta Form</option>
+                </select>
+              </label>
+              {!canManageFormMeta && (
+                <p className="text-xs text-muted-foreground">
+                  Hanya technical admin dapat mengubah konfigurasi Meta.
+                </p>
+              )}
+              {metaMode === "custom" && canManageFormMeta && (
+                <div className="space-y-3">
+                  {form.metaConfig?.mode !== "custom" && (
+                    <p className="text-sm text-muted-foreground">
+                      Konfigurasi khusus belum disimpan.
+                    </p>
+                  )}
+                  <label className="block">
+                    Pixel ID
+                    <input
+                      value={metaPixelId}
+                      onChange={(event) =>
+                        setPixelInput({
+                          source: form.metaConfig,
+                          value: event.target.value,
+                        })
+                      }
+                      inputMode="numeric"
+                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </label>
+                  <label className="block">
+                    Token CAPI
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={metaToken}
+                      onChange={(event) => setMetaToken(event.target.value)}
+                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </label>
+                  <label className="block">
+                    Test Event Code (opsional)
+                    <input
+                      value={metaTestCode}
+                      onChange={(event) => setMetaTestCode(event.target.value)}
+                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    Token disimpan terenkripsi dan tidak ditampilkan kembali.
+                    Masukkan token untuk menyimpan konfigurasi baru.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={metaPending}
+                    className="min-h-10 rounded-full border border-border px-4 font-semibold disabled:opacity-50"
+                    onClick={async () => {
+                      setMetaPending(true);
+                      setMetaMessage("");
+                      try {
+                        const result = await saveFormMetaCredentials({
+                          branchId,
+                          formId: form.id,
+                          pixelId: metaPixelId,
+                          token: metaToken,
+                          testCode: metaTestCode,
+                        });
+                        if (result.ok) {
+                          setPendingCustomMode(null);
+                          setPixelInput(null);
+                          onChange(
+                            {
+                              metaConfig: {
+                                mode: "custom",
+                                configId: result.configId,
+                                pixelId: result.pixelId,
+                              },
+                            },
+                            "form-meta-config",
+                          );
+                          setMetaToken("");
+                          setMetaTestCode("");
+                          setMetaMessage(
+                            "Konfigurasi siap disimpan di draft. Pastikan draft tersimpan, lalu terbitkan.",
+                          );
+                        } else setMetaMessage(result.message);
+                      } catch {
+                        setMetaMessage(
+                          "Konfigurasi Meta belum dapat disimpan. Coba lagi.",
+                        );
+                      } finally {
+                        setMetaPending(false);
+                      }
+                    }}
+                  >
+                    {metaPending ? "Menyimpan..." : "Simpan Meta Form"}
+                  </button>
+                  {metaMessage && (
+                    <p role="status" className="text-sm">
+                      {metaMessage}
+                    </p>
+                  )}
+                </div>
+              )}
+              <label className="block">
+                Event Meta saat mulai mengisi
+                <select
+                  value={
+                    !form.startMetaEventName
+                      ? ""
+                      : formMetaEventOptions.includes(
+                            form.startMetaEventName as (typeof formMetaEventOptions)[number],
+                          )
+                        ? form.startMetaEventName
+                        : "custom"
+                  }
+                  onChange={(event) =>
+                    onChange(
+                      {
+                        startMetaEventName:
+                          event.target.value === "custom"
+                            ? "FormStarted"
+                            : event.target.value || null,
+                      },
+                      "form-start-meta-event",
+                    )
+                  }
+                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                >
+                  <option value="">Jangan kirim event Meta</option>
+                  {formMetaEventOptions.map((eventName) => (
+                    <option key={eventName} value={eventName}>
+                      {eventName}
+                    </option>
+                  ))}
+                  <option value="custom">Event custom</option>
+                </select>
+              </label>
+              {form.startMetaEventName &&
+                !formMetaEventOptions.includes(
+                  form.startMetaEventName as (typeof formMetaEventOptions)[number],
+                ) && (
+                  <Editor
+                    label="Nama event custom mulai mengisi"
+                    value={form.startMetaEventName}
+                    onChange={(startMetaEventName) =>
+                      onChange(
+                        { startMetaEventName },
+                        "form-start-meta-event-custom",
+                      )
+                    }
+                    onBlur={onEditEnd}
+                  />
+                )}
               <label className="block">
                 Event Meta setelah respons tersimpan
                 <select
@@ -2563,10 +2766,120 @@ function FormEditor({
                   onBlur={onEditEnd}
                 />
               )}
+              <label className="block">
+                Event Meta saat popup berhasil tampil
+                <select
+                  value={
+                    !form.thankYouMetaEventName
+                      ? ""
+                      : formMetaEventOptions.includes(
+                            form.thankYouMetaEventName as (typeof formMetaEventOptions)[number],
+                          )
+                        ? form.thankYouMetaEventName
+                        : "custom"
+                  }
+                  onChange={(event) =>
+                    onChange(
+                      {
+                        thankYouMetaEventName:
+                          event.target.value === "custom"
+                            ? "FormThankYou"
+                            : event.target.value || null,
+                      },
+                      "form-thank-you-meta-event",
+                    )
+                  }
+                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                >
+                  <option value="">Jangan kirim event Meta</option>
+                  {formMetaEventOptions.map((eventName) => (
+                    <option key={eventName} value={eventName}>
+                      {eventName}
+                    </option>
+                  ))}
+                  <option value="custom">Event custom</option>
+                </select>
+              </label>
+              {form.thankYouMetaEventName &&
+                !formMetaEventOptions.includes(
+                  form.thankYouMetaEventName as (typeof formMetaEventOptions)[number],
+                ) && (
+                  <Editor
+                    label="Nama event custom popup"
+                    value={form.thankYouMetaEventName}
+                    onChange={(thankYouMetaEventName) =>
+                      onChange(
+                        { thankYouMetaEventName },
+                        "form-thank-you-meta-event-custom",
+                      )
+                    }
+                    onBlur={onEditEnd}
+                  />
+                )}
+              {form.metaEventName &&
+                form.metaEventName === form.thankYouMetaEventName && (
+                  <p className="text-xs text-muted-foreground">
+                    Event yang sama untuk submit dan popup dapat menghitung dua
+                    kejadian.
+                  </p>
+                )}
+              <label className="block">
+                Event Meta saat menuju WhatsApp
+                <select
+                  value={
+                    !form.whatsappMetaEventName
+                      ? ""
+                      : metaCtaEventNames.includes(
+                            form.whatsappMetaEventName as (typeof metaCtaEventNames)[number],
+                          )
+                        ? form.whatsappMetaEventName
+                        : "custom"
+                  }
+                  onChange={(event) =>
+                    onChange(
+                      {
+                        whatsappMetaEventName:
+                          event.target.value === "custom"
+                            ? "FormWhatsapp"
+                            : event.target.value || null,
+                      },
+                      "form-whatsapp-meta-event",
+                    )
+                  }
+                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                >
+                  <option value="">
+                    {form.metaConfig && form.metaConfig.mode !== "inherit"
+                      ? "Jangan kirim event Meta"
+                      : "Gunakan tracking klik WhatsApp biasa"}
+                  </option>
+                  {metaCtaEventNames.map((eventName) => (
+                    <option key={eventName} value={eventName}>
+                      {eventName}
+                    </option>
+                  ))}
+                  <option value="custom">Event custom</option>
+                </select>
+              </label>
+              {form.whatsappMetaEventName &&
+                !metaCtaEventNames.includes(
+                  form.whatsappMetaEventName as (typeof metaCtaEventNames)[number],
+                ) && (
+                  <Editor
+                    label="Nama event custom WhatsApp"
+                    value={form.whatsappMetaEventName}
+                    onChange={(whatsappMetaEventName) =>
+                      onChange(
+                        { whatsappMetaEventName },
+                        "form-whatsapp-meta-event-custom",
+                      )
+                    }
+                    onBlur={onEditEnd}
+                  />
+                )}
               <p className="text-xs leading-5 text-muted-foreground">
-                Event hanya dikirim setelah respons tersimpan dan tidak memuat
-                jawaban form. Contact tetap hanya dikirim saat pengunjung
-                menekan WhatsApp.
+                Event tidak memuat jawaban form. Untuk pengalihan otomatis,
+                pilih event WhatsApp agar percobaan pengalihan tercatat di Meta.
               </p>
             </fieldset>
             <details className="border-t border-border pt-4" open>
@@ -2578,6 +2891,25 @@ function FormEditor({
                 memilih untuk membuka WhatsApp.
               </p>
               <div className="mt-3 space-y-3">
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.autoWhatsapp === true}
+                    onChange={(event) =>
+                      onChange(
+                        { autoWhatsapp: event.target.checked },
+                        "form-auto-whatsapp",
+                      )
+                    }
+                  />
+                  Buka WhatsApp otomatis setelah respons tersimpan
+                </label>
+                {form.autoWhatsapp && (
+                  <p className="text-xs text-muted-foreground">
+                    Pembukaan otomatis tidak dicatat sebagai klik WhatsApp.
+                    Event Meta mengikuti pilihan event WhatsApp di atas.
+                  </p>
+                )}
                 <Editor
                   label="Judul terima kasih"
                   value={form.thankYouTitle ?? "Terima kasih"}

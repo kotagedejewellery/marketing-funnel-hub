@@ -55,6 +55,7 @@ docker compose -f compose.local.yml stop
 | `pnpm test:integration` | Uji PostgreSQL lokal yang sudah dimigrasikan |
 | `pnpm test:e2e` | Smoke test browser terhadap database lokal |
 | `pnpm quality:check` | Gate CI: format, lint, typecheck, test, dan build |
+| `pnpm db:generate` | Alias untuk membuat migrasi standalone yang ditinjau |
 | `pnpm db:generate:standalone` | Buat migrasi Drizzle PostgreSQL untuk ditinjau |
 | `pnpm db:migrate:local` | Terapkan migrasi ke PostgreSQL lokal saja |
 | `pnpm db:migrate:live` | Terapkan migrasi live yang sudah disetujui secara eksplisit |

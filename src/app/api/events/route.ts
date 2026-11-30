@@ -195,6 +195,10 @@ export async function POST(request: Request) {
       );
     if (
       status === "created" &&
+      !(
+        event.eventName === "Contact" &&
+        request.headers.get("x-kgj-form-meta") === "separate"
+      ) &&
       serverEnv.NEXT_PUBLIC_APP_ENV === "production"
     ) {
       try {

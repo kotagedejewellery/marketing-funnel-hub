@@ -266,6 +266,20 @@ export const branchMetaTrackingConfigs = pgTable(
   ],
 ).enableRLS();
 
+export const formMetaTrackingConfigs = pgTable("form_meta_tracking_configs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id")
+    .notNull()
+    .references(() => branches.id, { onDelete: "cascade" }),
+  formBlockId: uuid("form_block_id").notNull(),
+  pixelId: text("pixel_id").notNull(),
+  capiAccessTokenEncrypted: text("capi_access_token_encrypted").notNull(),
+  capiTestEventCodeEncrypted: text("capi_test_event_code_encrypted"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+}).enableRLS();
+
 export const productBranches = pgTable(
   "product_branches",
   {

@@ -10,6 +10,7 @@ import {
   auditLogs,
   branches,
   branchPageBuilderLayouts,
+  formMetaTrackingConfigs,
   contentSections,
   links,
   productBranches,
@@ -235,6 +236,62 @@ async function savedBuilderBlocks(branchId: string) {
   };
 }
 
+async function validFormMetaConfigs(
+  branchId: string,
+  blocks: BuilderInput["blocks"],
+  role: string,
+) {
+  const current =
+    role === "technical_admin" ? null : await savedBuilderBlocks(branchId);
+  const custom = blocks.filter(
+    (block) => block.type === "form" && block.metaConfig?.mode === "custom",
+  );
+  const configs = custom.length
+    ? await getDatabase()
+        .select({
+          id: formMetaTrackingConfigs.id,
+          formId: formMetaTrackingConfigs.formBlockId,
+          pixelId: formMetaTrackingConfigs.pixelId,
+        })
+        .from(formMetaTrackingConfigs)
+        .where(
+          and(
+            eq(formMetaTrackingConfigs.branchId, branchId),
+            inArray(
+              formMetaTrackingConfigs.id,
+              custom.flatMap((block) =>
+                block.type === "form" && block.metaConfig?.mode === "custom"
+                  ? [block.metaConfig.configId]
+                  : [],
+              ),
+            ),
+          ),
+        )
+    : [];
+  for (const block of blocks) {
+    if (block.type !== "form") continue;
+    const existing = current?.draft.find(
+      (item) => item.type === "form" && item.id === block.id,
+    );
+    const oldConfig =
+      existing?.type === "form" ? existing.metaConfig : undefined;
+    if (
+      role !== "technical_admin" &&
+      JSON.stringify(block.metaConfig ?? { mode: "inherit" }) !==
+        JSON.stringify(oldConfig ?? { mode: "inherit" })
+    )
+      return false;
+    if (block.metaConfig?.mode === "custom") {
+      const metaConfig = block.metaConfig;
+      const config = configs.find(
+        (item) => item.id === metaConfig.configId && item.formId === block.id,
+      );
+      if (!config || config.pixelId !== block.metaConfig.pixelId) return false;
+    }
+  }
+  return true;
+}
+
 async function deleteReleasedBuilderImages(
   input: Parameters<typeof releasedBuilderImagePaths>[0],
 ) {
@@ -251,6 +308,14 @@ export async function savePageBuilderDraft(
   const profile = await requireAdmin();
   const result = await readInput(branchId, blocks);
   if ("message" in result) return { ok: false, message: result.message };
+  if (
+    !(await validFormMetaConfigs(branchId, result.input.blocks, profile.role))
+  )
+    return {
+      ok: false,
+      message:
+        "Konfigurasi Meta Form tidak valid atau memerlukan technical admin.",
+    };
 
   const db = getDatabase();
   const layout = await db.transaction(async (tx) => {
@@ -309,6 +374,14 @@ export async function publishPageBuilder(
   const profile = await requireAdmin();
   const result = await readInput(branchId, blocks);
   if ("message" in result) return { ok: false, message: result.message };
+  if (
+    !(await validFormMetaConfigs(branchId, result.input.blocks, profile.role))
+  )
+    return {
+      ok: false,
+      message:
+        "Konfigurasi Meta Form tidak valid atau memerlukan technical admin.",
+    };
   const publishable = pageBuilderPublishBlocksSchema.safeParse(
     result.input.blocks,
   );

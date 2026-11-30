@@ -168,7 +168,7 @@ separate without creating a new design system or additional tables.
 
 ### Structure, commands, and style
 
-- Schema/migrations: `src/lib/db/schema.ts`, `drizzle/`; generate with
+- Schema/migrations: `src/lib/db/schema.ts`, `drizzle-standalone/`; generate with
   `pnpm db:generate`, then owner-approved local migration using
   `pnpm db:migrate:local`. Live migration is reviewed and run by the owner via
   `pnpm db:migrate:live` before deployment.

@@ -115,6 +115,81 @@ describe("page builder actions", () => {
     });
   });
 
+  it("rejects a Meta configuration change by a non-technical admin", async () => {
+    mocks.requireAdmin.mockResolvedValue({ id: "admin-1", role: "admin" });
+    mocks.getDatabase.mockReturnValue(databaseFor([{ id: assignmentId }]));
+    const result = await savePageBuilderDraft(branchId, [
+      {
+        id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "form",
+        title: "Konsultasi",
+        description: "",
+        submitLabel: "Kirim",
+        privacyNotice: "Data disimpan KGJ.",
+        assignmentId,
+        width: "full",
+        isVisible: true,
+        metaConfig: { mode: "disabled" },
+        fields: [
+          {
+            id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            name: "nama",
+            label: "Nama",
+            type: "text",
+            placeholder: "",
+            help: "",
+            required: true,
+            options: [],
+          },
+        ],
+      },
+    ]);
+    expect(result).toEqual({
+      ok: false,
+      message:
+        "Konfigurasi Meta Form tidak valid atau memerlukan technical admin.",
+    });
+  });
+
+  it("rejects a custom Meta reference not owned by the Form", async () => {
+    mocks.requireAdmin.mockResolvedValue({
+      id: "admin-1",
+      role: "technical_admin",
+    });
+    mocks.getDatabase.mockReturnValue(databaseFor([{ id: assignmentId }]));
+    const result = await savePageBuilderDraft(branchId, [
+      {
+        id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "form",
+        title: "Konsultasi",
+        description: "",
+        submitLabel: "Kirim",
+        privacyNotice: "Data disimpan KGJ.",
+        assignmentId,
+        width: "full",
+        isVisible: true,
+        metaConfig: {
+          mode: "custom",
+          configId: "7f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          pixelId: "123456",
+        },
+        fields: [
+          {
+            id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            name: "nama",
+            label: "Nama",
+            type: "text",
+            placeholder: "",
+            help: "",
+            required: true,
+            options: [],
+          },
+        ],
+      },
+    ]);
+    expect(result.ok).toBe(false);
+  });
+
   it("rejects an image path owned by another branch", async () => {
     mocks.getDatabase.mockReturnValue(databaseFor([]));
 

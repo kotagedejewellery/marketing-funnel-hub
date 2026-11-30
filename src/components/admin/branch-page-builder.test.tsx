@@ -20,6 +20,9 @@ const actions = vi.hoisted(() => ({
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 
 vi.mock("@/modules/page-builder/actions", () => actions);
+vi.mock("@/modules/page-builder/form-meta-actions", () => ({
+  saveFormMetaCredentials: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const emptyDataTools = {
@@ -862,8 +865,9 @@ describe("BranchPageBuilder", () => {
       }),
     ).toBeVisible();
     expect(
-      within(dialog).getByRole("group", { name: "Tracking submit form" }),
+      within(dialog).getByRole("group", { name: "Tracking Form" }),
     ).toBeVisible();
+    expect(within(dialog).getByLabelText("Sumber Meta Form")).toBeDisabled();
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Tutup dialog" }),
@@ -904,6 +908,55 @@ describe("BranchPageBuilder", () => {
     expect(
       within(reopenedDialog).getByLabelText("ID Spreadsheet"),
     ).toBeVisible();
+  });
+
+  it("restores the Meta mode shown after undo", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        initialBlocks={[]}
+        canManageFormMeta
+        catalog={{
+          sections: [],
+          products: [
+            {
+              id: "p",
+              name: "Cincin",
+              assignment: { id: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4" },
+            },
+          ],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "+ Form" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
+    );
+    let dialog = screen.getByRole("dialog", { name: "Konfigurasi Form" });
+    expect(
+      within(dialog).getByLabelText(
+        "Buka WhatsApp otomatis setelah respons tersimpan",
+      ),
+    ).toBeChecked();
+    fireEvent.change(within(dialog).getByLabelText("Sumber Meta Form"), {
+      target: { value: "disabled" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Tutup dialog" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Batalkan" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
+    );
+    dialog = screen.getByRole("dialog", { name: "Konfigurasi Form" });
+    expect(within(dialog).getByLabelText("Sumber Meta Form")).toHaveValue(
+      "inherit",
+    );
   });
 
   it("prepares form headers after selecting a sheet tab", async () => {

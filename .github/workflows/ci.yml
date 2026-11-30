@@ -206,9 +206,10 @@ jobs:
                           '"'"'campaigns'"'"', '"'"'content_sections'"'"', '"'"'events'"'"', '"'"'faqs'"'"',
                           '"'"'gallery_items'"'"', '"'"'links'"'"', '"'"'page_blocks'"'"',
                           '"'"'branch_page_builder_layouts'"'"', '"'"'form_submissions'"'"',
+                          '"'"'form_meta_tracking_configs'"'"',
                           '"'"'product_branches'"'"', '"'"'products'"'"', '"'"'site_settings'"'"'
                         )
-                    ) = 19
+                    ) = 20
                     and not exists (
                       select 1
                       from (

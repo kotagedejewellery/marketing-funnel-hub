@@ -1,4 +1,4 @@
-import sanitizeHtml from "sanitize-html";
+﻿import sanitizeHtml from "sanitize-html";
 import * as z from "zod";
 
 import {
@@ -129,10 +129,12 @@ const responseIdentitySchema = z.object({
   contactField: z.string().trim().min(1).max(40).optional(),
 });
 
-const formMetaEventSchema = metaCtaEventOverrideSchema.refine(
-  (value) => value !== "Contact",
-  "Contact hanya dikirim saat pengunjung membuka WhatsApp.",
-);
+const formMetaEventSchema = metaCtaEventOverrideSchema
+  .nullable()
+  .refine(
+    (value) => value !== "Contact",
+    "Contact hanya dikirim saat pengunjung membuka WhatsApp.",
+  );
 
 const sectionTitleSchema = z
   .object({
@@ -266,11 +268,26 @@ export const pageBuilderBlockSchema = z.discriminatedUnion("type", [
     thankYouTitle: z.string().trim().min(1).max(160).optional(),
     thankYouMessage: z.string().trim().min(1).max(500).optional(),
     continueLabel: z.string().trim().min(1).max(80).optional(),
+    autoWhatsapp: z.boolean().optional(),
     assignmentId: z.uuid(),
     submissionDestination: z.enum(["database", "google_sheets"]).optional(),
     googleSheets: googleSheetsDraftDestinationSchema.optional(),
     responseIdentity: responseIdentitySchema.optional(),
+    metaConfig: z
+      .discriminatedUnion("mode", [
+        z.object({ mode: z.literal("inherit") }),
+        z.object({ mode: z.literal("disabled") }),
+        z.object({
+          mode: z.literal("custom"),
+          configId: z.uuid(),
+          pixelId: z.string().regex(/^\d{1,32}$/),
+        }),
+      ])
+      .optional(),
     metaEventName: formMetaEventSchema.optional(),
+    startMetaEventName: formMetaEventSchema.optional(),
+    thankYouMetaEventName: formMetaEventSchema.optional(),
+    whatsappMetaEventName: metaCtaEventOverrideSchema.nullable().optional(),
     fields: z.array(pageBuilderFormFieldSchema).min(1).max(20),
   }),
   blockBase.extend({ type: z.literal("product_cta"), assignmentId: z.uuid() }),

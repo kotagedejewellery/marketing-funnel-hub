@@ -45,11 +45,16 @@ type ProviderWindow = Window & {
 type FormSubmissionEventDetail = {
   eventId: string;
   eventName: string;
-  trackingToken: string;
+  trackingToken?: string;
   formId: string;
   branchSlug: string;
   assignmentId: string;
   productId: string;
+  branchId?: string;
+  branchName?: string;
+  productSlug?: string;
+  stage?: "whatsapp" | "start";
+  metaConfig?: { mode: "inherit" | "disabled" | "custom"; pixelId?: string };
 };
 
 function loadProviderScript(id: string, src: string) {
@@ -100,11 +105,14 @@ function hasCookie(name: string) {
     .some((cookie) => cookie.startsWith(`${name}=`));
 }
 
-function sendInternalEvent(event: CanonicalEvent) {
+function sendInternalEvent(event: CanonicalEvent, formMetaOverride = false) {
   try {
     void fetch("/api/events", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(formMetaOverride && { "X-KGJ-Form-Meta": "separate" }),
+      },
       credentials: "same-origin",
       body: JSON.stringify(event),
       keepalive: true,
@@ -175,7 +183,7 @@ function isFormSubmissionEventDetail(
   return (
     typeof detail.eventId === "string" &&
     typeof detail.eventName === "string" &&
-    typeof detail.trackingToken === "string" &&
+    (typeof detail.trackingToken === "string" || detail.stage === "start") &&
     typeof detail.formId === "string" &&
     typeof detail.branchSlug === "string" &&
     typeof detail.assignmentId === "string" &&
@@ -256,22 +264,46 @@ export function TrackingBehavior({
       const productCard = anchor.closest<HTMLElement>(
         "article[data-track-product-id]",
       );
-      const product = byId.get(productCard?.dataset.trackProductId ?? "");
-      const productBranch = product?.branches.find(
-        (item) => item.id === anchor.dataset.trackBranchId,
-      );
+      const product =
+        productCard?.dataset.trackProductId &&
+        productCard.dataset.trackProductSlug
+          ? {
+              id: productCard.dataset.trackProductId,
+              slug: productCard.dataset.trackProductSlug,
+              branches:
+                byId.get(productCard.dataset.trackProductId)?.branches ?? [],
+            }
+          : byId.get(productCard?.dataset.trackProductId ?? "");
+      const productBranch =
+        product?.branches.find(
+          (item) => item.id === anchor.dataset.trackBranchId,
+        ) ??
+        (productCard?.dataset.trackBranchName && anchor.dataset.trackBranchId
+          ? {
+              id: anchor.dataset.trackBranchId,
+              name: productCard.dataset.trackBranchName,
+              metaEventName: null,
+            }
+          : undefined);
       if (!product || !productBranch) return;
+      const contactEvent: CanonicalEvent = {
+        ...baseEvent(),
+        eventName: "Contact",
+        product: { id: product.id, category: product.slug },
+        branch: { id: productBranch.id, name: productBranch.name },
+        cta: "whatsapp",
+      };
+      if (anchor.dataset.formMetaOverride === "true") {
+        sendInternalEvent(contactEvent, true);
+        return;
+      }
       sendEvent(
-        {
-          ...baseEvent(),
-          eventName: "Contact",
-          product: { id: product.id, category: product.slug },
-          branch: { id: productBranch.id, name: productBranch.name },
-          cta: "whatsapp",
-        },
+        contactEvent,
         metaTracking,
         context.metaExternalId,
-        productBranch.metaEventName,
+        productCard?.dataset.trackCtaMetaEvent === undefined
+          ? productBranch.metaEventName
+          : productCard.dataset.trackCtaMetaEvent || null,
       );
     }
 
@@ -280,21 +312,41 @@ export function TrackingBehavior({
       const detail = event.detail;
       if (!isFormSubmissionEventDetail(detail)) return;
       const eventName = parseMetaCtaEventOverride(detail.eventName);
-      if (!eventName || eventName === "Contact") return;
-      const product = byId.get(detail.productId);
-      const productBranch = product?.branches.find(
-        (item) => item.id === detail.assignmentId,
-      );
+      if (
+        !eventName ||
+        (eventName === "Contact" && detail.stage !== "whatsapp")
+      )
+        return;
+      const product = detail.productSlug
+        ? { id: detail.productId, slug: detail.productSlug, branches: [] }
+        : byId.get(detail.productId);
+      const productBranch =
+        product?.branches.find(
+          (item) => item.id === (detail.branchId ?? detail.assignmentId),
+        ) ??
+        (detail.branchId && detail.branchName
+          ? {
+              id: detail.branchId,
+              name: detail.branchName,
+              metaEventName: null,
+            }
+          : undefined);
       if (!product || !productBranch) return;
 
-      if (activateProviders(metaTracking.pixelId, context.metaExternalId)) {
+      const formPixelId =
+        detail.metaConfig?.mode === "disabled"
+          ? null
+          : detail.metaConfig?.mode === "custom"
+            ? (detail.metaConfig.pixelId ?? null)
+            : metaTracking.pixelId;
+      if (activateProviders(formPixelId, context.metaExternalId)) {
         try {
           const browser = window as ProviderWindow;
           browser.fbq!(
             parseMetaStandardEventName(eventName)
               ? "trackSingle"
               : "trackSingleCustom",
-            metaTracking.pixelId,
+            formPixelId,
             eventName,
             {
               product_category: product.slug,
@@ -311,7 +363,7 @@ export function TrackingBehavior({
       }
       try {
         void fetch(
-          `/api/forms/${detail.branchSlug}/${detail.formId}/tracking`,
+          `/api/form-followups/${detail.branchSlug}/${detail.formId}/tracking`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -319,6 +371,11 @@ export function TrackingBehavior({
             body: JSON.stringify({
               eventId: detail.eventId,
               trackingToken: detail.trackingToken,
+              stage: detail.stage,
+              pagePath: window.location.pathname,
+              eventName: detail.eventName,
+              pixelId: formPixelId,
+              assignmentId: detail.assignmentId,
             }),
             keepalive: true,
           },

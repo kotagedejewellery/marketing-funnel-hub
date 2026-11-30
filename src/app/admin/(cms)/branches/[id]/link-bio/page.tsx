@@ -97,6 +97,7 @@ export default async function BranchLinkBioPage({
         </div>{" "}
       </header>{" "}
       <BranchPageBuilder
+        canManageFormMeta={isTechnicalAdmin}
         key={initialSelectedBlockId ?? "default"}
         branchId={branch.id}
         branchName={branch.name}

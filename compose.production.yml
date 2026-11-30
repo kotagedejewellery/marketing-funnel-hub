@@ -41,6 +41,15 @@ services:
       - traefik.http.middlewares.kgj-form-submission-rate.ratelimit.average=10
       - traefik.http.middlewares.kgj-form-submission-rate.ratelimit.burst=20
       - traefik.http.middlewares.kgj-form-submission-rate.ratelimit.period=10m
+      - traefik.http.routers.kgj-form-followup.rule=Host(`link.kotagedejewellery.com`) && PathPrefix(`/api/form-followups/`)
+      - traefik.http.routers.kgj-form-followup.entrypoints=websecure
+      - traefik.http.routers.kgj-form-followup.tls=true
+      - traefik.http.routers.kgj-form-followup.tls.certresolver=letsencrypt
+      - traefik.http.routers.kgj-form-followup.priority=110
+      - traefik.http.routers.kgj-form-followup.middlewares=kgj-form-followup-rate
+      - traefik.http.middlewares.kgj-form-followup-rate.ratelimit.average=120
+      - traefik.http.middlewares.kgj-form-followup-rate.ratelimit.burst=60
+      - traefik.http.middlewares.kgj-form-followup-rate.ratelimit.period=10m
       - traefik.http.routers.kgj-link-bio-http.rule=Host(`link.kotagedejewellery.com`)
       - traefik.http.routers.kgj-link-bio-http.entrypoints=web
       - traefik.http.routers.kgj-link-bio-http.middlewares=kgj-link-bio-https
