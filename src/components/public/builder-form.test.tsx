@@ -404,7 +404,7 @@ describe("BuilderForm", () => {
       trackingToken: "tracking-token",
       assignmentId: block.assignmentId,
     });
-    fireEvent(screen.getByRole("dialog"), new Event("close"));
+    fireEvent(await screen.findByRole("dialog"), new Event("close"));
     expect(
       screen.getByRole("link", { name: "Lanjut ke WhatsApp" }),
     ).toHaveAttribute("data-track-branch-id", block.assignmentId);
