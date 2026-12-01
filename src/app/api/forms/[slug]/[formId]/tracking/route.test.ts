@@ -74,6 +74,48 @@ describe("Form tracking route", () => {
       capiAccessToken: "branch-token",
     });
   });
+  it("logs only a safe failure category without blocking the visitor", async () => {
+    mocks.db.mockReturnValue(
+      database([
+        [
+          {
+            branchId,
+            formSchema: {
+              metaTracking: {
+                eventId,
+                eventName: "Lead",
+                productCategory: "cincin",
+                branchName: "Pusat",
+              },
+            },
+          },
+        ],
+      ]),
+    );
+    mocks.send.mockResolvedValueOnce("authorization");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await POST(
+        request(
+          JSON.stringify({
+            eventId,
+            trackingToken: "a".repeat(43),
+            pixelId: "123456",
+          }),
+        ),
+        context,
+      );
+      expect(response.status).toBe(200);
+      expect(log).toHaveBeenCalledWith("Meta CAPI form delivery failed", {
+        formId,
+        provider: "meta_capi",
+        category: "authorization",
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toContain("token");
+    } finally {
+      log.mockRestore();
+    }
+  });
   it("rejects a streamed oversized body before querying the database", async () => {
     const result = await POST(request("x".repeat(4097)), context);
     expect(result.status).toBe(413);

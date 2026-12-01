@@ -42,6 +42,22 @@ export default async function DiagnosticsPage() {
           </div>
         ))}
       </dl>
+      <section className="mt-8 max-w-2xl">
+        <h2 className="text-xl font-semibold">Pengiriman Meta CAPI Form</h2>
+        <p className="mt-3 text-muted-foreground">
+          Kegagalan dicatat di log server sebagai “Meta CAPI form delivery
+          failed” beserta ID Form dan kategori, tanpa jawaban atau kredensial.
+          Halaman ini tidak menampilkan riwayat pengiriman; periksa log server
+          dan Meta Events Manager untuk memastikan hasilnya.
+        </p>
+        <p className="mt-3 text-muted-foreground">
+          Kategori authorization: periksa token dan akses; rate_limit: batas
+          Meta; service atau network: gangguan layanan atau jaringan; rejected:
+          periksa pengaturan event; configuration atau not_configured: periksa
+          konfigurasi Meta Form; missing_context: data pencocokan tidak
+          tersedia.
+        </p>
+      </section>
     </div>
   );
 }

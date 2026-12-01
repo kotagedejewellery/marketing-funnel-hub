@@ -27,6 +27,60 @@ afterEach(() => {
 });
 
 describe("TrackingBehavior", () => {
+  it("continues Form CAPI tracking when Pixel initialization throws", () => {
+    pixel.mockImplementation(() => {
+      throw new Error("pixel blocked");
+    });
+    render(
+      <main id="main-content">
+        <TrackingBehavior
+          context={{
+            anonymousSessionId: "3e29fb31-6d56-44b5-ad41-a8e97ac7281a",
+            metaExternalId: null,
+            attribution: {
+              source: null,
+              campaign: null,
+              utmSource: null,
+              utmMedium: null,
+              utmCampaign: null,
+              utmContent: null,
+              utmTerm: null,
+            },
+          }}
+          products={[
+            {
+              id: "product-1",
+              slug: "cincin",
+              branches: [
+                { id: "branch-1", name: "Pusat", metaEventName: null },
+              ],
+            },
+          ]}
+          links={[]}
+          branch={{ id: "branch-1", name: "Pusat" }}
+          metaTracking={{ pixelId: "123456", whatsappCtaMetaEvent: "Contact" }}
+        />
+      </main>,
+    );
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
+          eventName: "Lead",
+          trackingToken: "tracking-token",
+          formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+        },
+      }),
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/tracking"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    pixel.mockReset();
+  });
   it("always sends PageView when a Link Bio opens", () => {
     render(
       <main id="main-content">

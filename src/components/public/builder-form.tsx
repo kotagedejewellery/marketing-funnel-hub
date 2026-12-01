@@ -19,10 +19,12 @@ export function BuilderForm({
   block,
   branchSlug,
   product,
+  preview = false,
 }: {
   block: FormBlock;
   branchSlug: string;
   product: PublicContent["products"][number];
+  preview?: boolean;
 }) {
   const [message, setMessage] = useState("");
   const [destination, setDestination] = useState<{
@@ -97,11 +99,16 @@ export function BuilderForm({
   }, [thankYouOpen, block.id, branchSlug]);
 
   useEffect(() => {
-    if (!block.autoWhatsapp || !destination) return;
+    if (!destination) return;
     redirectTimerRef.current = window.setTimeout(() => {
       redirectTimerRef.current = null;
-      sendWhatsappEvent();
-      window.location.assign(destination.url);
+      const dialog = thankYouDialogRef.current;
+      if (dialog?.open && dialog.close) dialog.close();
+      else setThankYouOpen(false);
+      if (block.autoWhatsapp) {
+        sendWhatsappEvent();
+        window.location.assign(destination.url);
+      }
     }, 1500);
     return () => {
       if (redirectTimerRef.current !== null) {
@@ -112,6 +119,10 @@ export function BuilderForm({
   }, [block.autoWhatsapp, destination, sendWhatsappEvent]);
 
   async function submit(formData: FormData) {
+    if (preview) {
+      setMessage("Pratinjau: data tidak dikirim.");
+      return;
+    }
     setPending(true);
     setMessage("");
     const values = Object.fromEntries(
@@ -224,7 +235,14 @@ export function BuilderForm({
   if (destination)
     return (
       <>
-        <section className="rounded-2xl bg-card p-5">
+        <section
+          hidden={
+            thankYouOpen &&
+            typeof HTMLDialogElement !== "undefined" &&
+            typeof HTMLDialogElement.prototype.showModal === "function"
+          }
+          className="rounded-2xl bg-card p-5"
+        >
           <h2 className="font-serif text-xl font-bold">{thankYouTitle}</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {thankYouMessage}
@@ -272,40 +290,8 @@ export function BuilderForm({
             </p>
             {block.autoWhatsapp && (
               <p role="status" className="mt-2 text-sm text-muted-foreground">
-                Menghubungkan ke WhatsApp. Jika tidak terbuka, gunakan tombol di
-                bawah.
+                Menghubungkan ke WhatsApp...
               </p>
-            )}
-            <article
-              data-track-product-id={destination.tracking.productId}
-              data-track-product-slug={destination.tracking.productSlug}
-              data-track-branch-name={destination.tracking.branchName}
-              data-track-cta-meta-event={
-                destination.tracking.ctaMetaEvent ?? ""
-              }
-              className="mt-6"
-            >
-              <a
-                href={destination.url}
-                data-track="whatsapp"
-                data-form-meta-override={
-                  destination.suppressDefaultMeta ? "true" : undefined
-                }
-                data-track-branch-id={destination.tracking.branchId}
-                onClick={recordWhatsappContinuation}
-                className="flex min-h-14 items-center justify-center rounded-full bg-[#0e0d0d] px-5 font-bold text-[var(--primary-foreground)] focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                {continueLabel}
-              </a>
-            </article>
-            {!block.autoWhatsapp && (
-              <button
-                type="button"
-                onClick={() => thankYouDialogRef.current?.close()}
-                className="mt-3 min-h-11 w-full rounded-full px-5 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                Nanti saja
-              </button>
             )}
           </div>
         </dialog>
@@ -330,7 +316,7 @@ export function BuilderForm({
     <form
       action={submit}
       onChange={() => {
-        if (startedRef.current || !block.startMetaEventName) return;
+        if (preview || startedRef.current || !block.startMetaEventName) return;
         startedRef.current = true;
         window.dispatchEvent(
           new CustomEvent("kgj:form-submitted", {

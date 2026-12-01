@@ -141,6 +141,9 @@ async function deliverMetaPayload(
   eventId: string,
 ) {
   const endpoint = `https://graph.facebook.com/v26.0/${dataSourceId}/events`;
+  let failure:
+    "rejected" | "authorization" | "rate_limit" | "service" | "network" =
+    "network";
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch(endpoint, {
@@ -153,17 +156,27 @@ async function deliverMetaPayload(
         signal: AbortSignal.timeout(1500),
         cache: "no-store",
       });
-      if (response.ok) return;
+      if (response.ok) return "delivered" as const;
+      failure =
+        response.status === 401 || response.status === 403
+          ? "authorization"
+          : response.status === 429
+            ? "rate_limit"
+            : response.status >= 500
+              ? "service"
+              : "rejected";
       if (response.status < 500 && response.status !== 429) break;
     } catch {
+      failure = "network";
       // One bounded retry uses the same event ID. Provider failure is best-effort.
     }
   }
   console.error("Meta CAPI delivery failed", {
     eventId,
     provider: "meta_capi",
-    category: "delivery",
+    category: failure,
   });
+  return failure;
 }
 
 export async function sendMetaCapi(
@@ -212,13 +225,13 @@ export async function sendFormMetaCapi(
   const accessToken = config
     ? config.capiAccessToken
     : serverEnv.META_CAPI_ACCESS_TOKEN;
-  if (!dataSourceId || !accessToken) return;
+  if (!dataSourceId || !accessToken) return "not_configured" as const;
   const payload = formMetaPayload(
     event,
     request,
     cookieValues,
     config?.capiTestEventCode,
   );
-  if (!payload) return;
-  await deliverMetaPayload(payload, dataSourceId, accessToken, event.eventId);
+  if (!payload) return "missing_context" as const;
+  return deliverMetaPayload(payload, dataSourceId, accessToken, event.eventId);
 }

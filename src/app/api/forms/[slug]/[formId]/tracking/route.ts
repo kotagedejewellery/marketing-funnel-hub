@@ -76,6 +76,16 @@ function error(status: number, code: string, message: string) {
   return Response.json({ ok: false, error: { code, message } }, { status });
 }
 
+function logFormDeliveryFailure(formId: string, category: string | undefined) {
+  if (category && category !== "delivered") {
+    console.error("Meta CAPI form delivery failed", {
+      formId,
+      provider: "meta_capi",
+      category,
+    });
+  }
+}
+
 async function readEventBody(request: Request): Promise<string | null> {
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -219,7 +229,7 @@ export async function POST(
         );
         if (input.data.pixelId !== config.pixelId)
           return Response.json({ ok: true });
-        await sendFormMetaCapi(
+        const delivery = await sendFormMetaCapi(
           {
             eventId: input.data.eventId,
             eventTime: new Date().toISOString(),
@@ -242,8 +252,9 @@ export async function POST(
           },
           config,
         );
+        if (config.pixelId) logFormDeliveryFailure(form.id, delivery);
       } catch {
-        /* Tracking must not interrupt the form. */
+        logFormDeliveryFailure(form.id, "configuration");
       }
     }
     return Response.json(
@@ -314,7 +325,7 @@ export async function POST(
         input.data.pixelId !== metaConfig.pixelId
       )
         return Response.json({ ok: true });
-      await sendFormMetaCapi(
+      const delivery = await sendFormMetaCapi(
         {
           eventId: input.data.eventId,
           eventTime: new Date().toISOString(),
@@ -337,12 +348,10 @@ export async function POST(
         },
         metaConfig,
       );
+      if (metaConfig.pixelId)
+        logFormDeliveryFailure(params.data.formId, delivery);
     } catch {
-      console.error("Meta CAPI form configuration failed", {
-        eventId: input.data.eventId,
-        provider: "meta_capi",
-        category: "configuration",
-      });
+      logFormDeliveryFailure(params.data.formId, "configuration");
     }
   }
   return Response.json(

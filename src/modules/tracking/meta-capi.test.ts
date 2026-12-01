@@ -9,7 +9,12 @@ vi.mock("@/lib/env/server", () => ({
   },
 }));
 
-import { formMetaPayload, metaPayload, sendMetaCapi } from "./meta-capi";
+import {
+  formMetaPayload,
+  metaPayload,
+  sendFormMetaCapi,
+  sendMetaCapi,
+} from "./meta-capi";
 
 const event = {
   eventId: "a7cb942c-0e0d-465e-8d6a-04569990228b",
@@ -45,6 +50,35 @@ const request = new Request("https://kgj.example/api/events", {
 });
 
 describe("Meta CAPI adapter", () => {
+  it("classifies provider failures without exposing the response or token", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("secret response", { status: 403 }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await sendFormMetaCapi(
+        {
+          eventId: event.eventId,
+          eventTime: event.eventTime,
+          pageUrl: event.pageUrl,
+          metaEventName: "Lead",
+          productCategory: "ring",
+          branchName: "Pusat",
+          attribution: event.attribution,
+        },
+        request,
+        { fbp: "fb.1.test" },
+      );
+      expect(result).toBe("authorization");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("secret response");
+      expect(JSON.stringify(log.mock.calls)).not.toContain(
+        "test-token-not-for-network",
+      );
+    } finally {
+      fetchMock.mockRestore();
+      log.mockRestore();
+    }
+  });
   it("reuses the canonical event ID and maps authoritative product and branch context", () => {
     const payload = metaPayload(
       event,

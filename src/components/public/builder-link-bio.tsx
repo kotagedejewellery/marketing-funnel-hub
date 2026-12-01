@@ -749,6 +749,7 @@ export function BuilderLinkBio({
               return product ? (
                 <div key={block.id} className={`${wrapperClass} mb-6 sm:mb-8`}>
                   <BuilderForm
+                    preview={preview}
                     block={block}
                     branchSlug={content.pageBranch.slug}
                     product={product}

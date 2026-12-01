@@ -72,31 +72,35 @@ function activateProviders(
 ) {
   if (clientEnv.NEXT_PUBLIC_APP_ENV !== "production" || !metaPixelId)
     return false;
-  const browser = window as ProviderWindow;
-  if (!browser.fbq) {
-    const pixel = ((...args: unknown[]) => {
-      if (pixel.callMethod) pixel.callMethod(...args);
-      else pixel.queue.push(args);
-    }) as Pixel;
-    pixel.queue = [];
-    pixel.loaded = true;
-    pixel.version = "2.0";
-    browser.fbq = pixel;
-    browser._fbq = pixel;
-    loadProviderScript(
-      "kgj-meta-pixel",
-      "https://connect.facebook.net/en_US/fbevents.js",
-    );
+  try {
+    const browser = window as ProviderWindow;
+    if (!browser.fbq) {
+      const pixel = ((...args: unknown[]) => {
+        if (pixel.callMethod) pixel.callMethod(...args);
+        else pixel.queue.push(args);
+      }) as Pixel;
+      pixel.queue = [];
+      pixel.loaded = true;
+      pixel.version = "2.0";
+      browser.fbq = pixel;
+      browser._fbq = pixel;
+      loadProviderScript(
+        "kgj-meta-pixel",
+        "https://connect.facebook.net/en_US/fbevents.js",
+      );
+    }
+    const initializedIds = (browser.__kgjMetaPixelIds ??= new Set());
+    if (!initializedIds.has(metaPixelId)) {
+      if (metaExternalId)
+        browser.fbq("init", metaPixelId, { external_id: metaExternalId });
+      else browser.fbq("init", metaPixelId);
+      initializedIds.add(metaPixelId);
+    }
+    browser.fbq("consent", "grant");
+    return true;
+  } catch {
+    return false;
   }
-  const initializedIds = (browser.__kgjMetaPixelIds ??= new Set());
-  if (!initializedIds.has(metaPixelId)) {
-    if (metaExternalId)
-      browser.fbq("init", metaPixelId, { external_id: metaExternalId });
-    else browser.fbq("init", metaPixelId);
-    initializedIds.add(metaPixelId);
-  }
-  browser.fbq("consent", "grant");
-  return true;
 }
 
 function hasCookie(name: string) {
