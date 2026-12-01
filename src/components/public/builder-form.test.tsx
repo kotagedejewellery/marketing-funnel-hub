@@ -53,6 +53,20 @@ const product = {
 };
 
 describe("BuilderForm", () => {
+  it("discloses Meta matching only when a field is selected", () => {
+    const { rerender } = render(
+      <BuilderForm block={block} branchSlug="pusat" product={product} />,
+    );
+    expect(screen.queryByText(/pengukuran iklan Meta/)).not.toBeInTheDocument();
+    rerender(
+      <BuilderForm
+        block={{ ...block, metaMatching: { firstNameField: "nama" } }}
+        branchSlug="pusat"
+        product={product}
+      />,
+    );
+    expect(screen.getByText(/pengukuran iklan Meta/)).toBeVisible();
+  });
   it("shows only a success message in the popup", async () => {
     render(
       <BuilderForm

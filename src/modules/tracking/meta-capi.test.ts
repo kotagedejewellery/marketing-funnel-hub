@@ -119,6 +119,12 @@ describe("Meta CAPI adapter", () => {
     expect(payload?.data[0].user_data).not.toHaveProperty("external_id");
   });
 
+  it("preserves a valid long Meta click identifier", () => {
+    const fbc = `fb.1.1700000000000.${"a".repeat(300)}`;
+    const payload = metaPayload(event, resolved, request, { fbc }, "Contact");
+    expect(payload?.data[0].user_data.fbc).toBe(fbc);
+  });
+
   it("builds a form provider payload without form-answer values", () => {
     const payload = formMetaPayload(
       {
@@ -144,6 +150,72 @@ describe("Meta CAPI adapter", () => {
       },
     });
     expect(JSON.stringify(payload)).not.toContain("Nama pelanggan");
+  });
+
+  it("hashes only explicitly selected matching fields", () => {
+    const formEvent = {
+      eventId: event.eventId,
+      eventTime: event.eventTime,
+      pageUrl: event.pageUrl,
+      metaEventName: "Lead",
+      productCategory: "ring",
+      branchName: "Pusat",
+      attribution: event.attribution,
+    };
+    const values = {
+      email: " NADIA@example.com ",
+      phone: "08123456789",
+      name: "Nadia",
+      extra: "private answer",
+    };
+    const withoutMatching = formMetaPayload(
+      formEvent,
+      request,
+      {},
+      null,
+      undefined,
+      values,
+    );
+    expect(withoutMatching?.data[0].user_data).not.toHaveProperty("em");
+    const payload = formMetaPayload(
+      formEvent,
+      request,
+      {},
+      null,
+      { emailField: "email", phoneField: "phone", firstNameField: "name" },
+      values,
+    );
+    expect(payload?.data[0].user_data).toMatchObject({
+      em: "381179c909adef3a153fc3d3b2450f369fc7ca22fe1322bd1bee3e0bbda76c98",
+      ph: "4ae87a9fd91110f0288ac5bea87a099ca5ee72e032908dbf5ee56f9512bbff43",
+      fn: "dbaf86dd80e3bcd5fe4bdb15daa4bc47b66e00bddc2c8e5fa988a183d1ce1899",
+    });
+    expect(JSON.stringify(payload)).not.toContain("NADIA@example.com");
+    expect(JSON.stringify(payload)).not.toContain("08123456789");
+    expect(JSON.stringify(payload)).not.toContain("private answer");
+  });
+
+  it("normalizes international prefixes and first words without accepting arbitrary text as phone", () => {
+    const formEvent = {
+      eventId: event.eventId,
+      eventTime: event.eventTime,
+      pageUrl: event.pageUrl,
+      metaEventName: "Lead",
+      productCategory: "ring",
+      branchName: "Pusat",
+      attribution: event.attribution,
+    };
+    const matching = { phoneField: "phone", firstNameField: "name" };
+    const payload = (phone: string, name: string) =>
+      formMetaPayload(formEvent, request, {}, null, matching, { phone, name })
+        ?.data[0].user_data;
+    expect(payload("0065 8123 4567", "Nadia Putri")?.ph).toBe(
+      payload("+65 8123 4567", "Nadia")?.ph,
+    );
+    expect(payload("0065 8123 4567", "Nadia Putri")?.fn).toBe(
+      payload("+65 8123 4567", "Nadia")?.fn,
+    );
+    expect(payload("catatan 08123456789", "Nadia")?.ph).toBeUndefined();
   });
 
   it("does not send when there is no approved matching data", async () => {

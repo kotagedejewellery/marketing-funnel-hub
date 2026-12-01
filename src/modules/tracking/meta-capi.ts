@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isIP } from "node:net";
+import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { serverEnv } from "@/lib/env/server";
@@ -50,7 +51,7 @@ function metaUserData(request: Request, cookieValues: MetaCookieValues) {
     ...(cookieValues.fbp &&
       cookieValues.fbp.length <= 200 && { fbp: cookieValues.fbp }),
     ...(cookieValues.fbc &&
-      cookieValues.fbc.length <= 200 && { fbc: cookieValues.fbc }),
+      cookieValues.fbc.length <= 540 && { fbc: cookieValues.fbc }),
     ...(z.uuid().safeParse(cookieValues.externalId).success && {
       external_id: cookieValues.externalId,
     }),
@@ -105,8 +106,17 @@ export function formMetaPayload(
   request: Request,
   cookieValues: MetaCookieValues,
   testEventCode?: string | null,
+  matching?: {
+    emailField?: string;
+    phoneField?: string;
+    firstNameField?: string;
+  },
+  values?: Record<string, string | boolean>,
 ) {
-  const userData = metaUserData(request, cookieValues);
+  const userData = {
+    ...metaUserData(request, cookieValues),
+    ...formMatchingData(matching, values),
+  };
   if (Object.keys(userData).length === 0) return null;
   return {
     ...(testEventCode && { test_event_code: testEventCode }),
@@ -131,6 +141,36 @@ export function formMetaPayload(
         },
       },
     ],
+  };
+}
+
+function formMatchingData(
+  matching?: {
+    emailField?: string;
+    phoneField?: string;
+    firstNameField?: string;
+  },
+  values?: Record<string, string | boolean>,
+) {
+  const read = (field?: string) =>
+    field && typeof values?.[field] === "string"
+      ? (values[field] as string).trim().toLowerCase()
+      : "";
+  const email = read(matching?.emailField);
+  const rawPhone = read(matching?.phoneField);
+  let phone = /^\+?[0-9() -]{7,25}$/.test(rawPhone)
+    ? rawPhone.replace(/[^0-9]/g, "")
+    : "";
+  if (phone.startsWith("00")) phone = phone.slice(2);
+  else if (phone.startsWith("0")) phone = `62${phone.slice(1)}`;
+  else if (!rawPhone.startsWith("+") && !phone.startsWith("62")) phone = "";
+  const firstName = read(matching?.firstNameField).split(/\s+/)[0] ?? "";
+  const hash = (value: string) =>
+    createHash("sha256").update(value).digest("hex");
+  return {
+    ...(/^\S+@\S+\.\S+$/.test(email) && { em: hash(email) }),
+    ...(/^[1-9][0-9]{6,14}$/.test(phone) && { ph: hash(phone) }),
+    ...(/^[\p{L}]+$/u.test(firstName) && { fn: hash(firstName) }),
   };
 }
 
@@ -218,6 +258,12 @@ export async function sendFormMetaCapi(
   request: Request,
   cookieValues: MetaCookieValues,
   config?: ServerMetaTrackingConfig,
+  matching?: {
+    emailField?: string;
+    phoneField?: string;
+    firstNameField?: string;
+  },
+  values?: Record<string, string | boolean>,
 ) {
   const dataSourceId = config
     ? config.pixelId
@@ -231,6 +277,8 @@ export async function sendFormMetaCapi(
     request,
     cookieValues,
     config?.capiTestEventCode,
+    matching,
+    values,
   );
   if (!payload) return "missing_context" as const;
   return deliverMetaPayload(payload, dataSourceId, accessToken, event.eventId);

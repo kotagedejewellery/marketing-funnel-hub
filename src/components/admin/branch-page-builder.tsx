@@ -36,7 +36,10 @@ import {
   type PageBuilderBlockInput,
   type PageBuilderFormField,
 } from "@/modules/page-builder/schema";
-import { metaCtaEventNames } from "@/modules/tracking/meta-event";
+import {
+  formMetaEventNames,
+  metaCtaEventNames,
+} from "@/modules/tracking/meta-event";
 import { saveFormMetaCredentials } from "@/modules/page-builder/form-meta-actions";
 import {
   reconcileSheetColumns,
@@ -1714,9 +1717,17 @@ function googleSheetsConnectionMessage(code: string | null) {
   }[code ?? ""];
 }
 
-const formMetaEventOptions = metaCtaEventNames.filter(
-  (eventName) => eventName !== "Contact",
-);
+const formMetaEventOptions = formMetaEventNames;
+function isStandardFormSelection(
+  name: string | null | undefined,
+  explicit?: boolean,
+) {
+  return Boolean(
+    name &&
+    (metaCtaEventNames.some((event) => event === name) ||
+      (explicit && formMetaEventNames.some((event) => event === name))),
+  );
+}
 
 function FormEditor({
   form,
@@ -1806,10 +1817,36 @@ function FormEditor({
     historyGroup?: string,
   ) => {
     const fields = transform(form.fields);
+    const matching = form.metaMatching
+      ? {
+          emailField: fields.some(
+            (field) =>
+              field.name === form.metaMatching?.emailField &&
+              (field.type === "email" || field.type === "text"),
+          )
+            ? form.metaMatching.emailField
+            : undefined,
+          phoneField: fields.some(
+            (field) =>
+              field.name === form.metaMatching?.phoneField &&
+              (field.type === "tel" || field.type === "text"),
+          )
+            ? form.metaMatching.phoneField
+            : undefined,
+          firstNameField: fields.some(
+            (field) =>
+              field.name === form.metaMatching?.firstNameField &&
+              field.type === "text",
+          )
+            ? form.metaMatching.firstNameField
+            : undefined,
+        }
+      : undefined;
     onChange(
       form.submissionDestination === "google_sheets" || form.googleSheets
         ? {
             fields,
+            ...(matching && { metaMatching: matching }),
             googleSheets: {
               ...(form.googleSheets ?? {
                 spreadsheetId: "",
@@ -1824,7 +1861,7 @@ function FormEditor({
               ),
             },
           }
-        : { fields },
+        : { fields, ...(matching && { metaMatching: matching }) },
       historyGroup,
     );
   };
@@ -1897,8 +1934,9 @@ function FormEditor({
     automatic: true,
     fieldMappings: sheetMappings(form.fields),
   };
-  const standardFormMetaEvent = formMetaEventOptions.includes(
-    form.metaEventName as (typeof formMetaEventOptions)[number],
+  const standardFormMetaEvent = isStandardFormSelection(
+    form.metaEventName,
+    form.metaStandardEvents?.submit,
   );
   const responseIdentity = form.responseIdentity ?? {};
   const googleSheetsDestinationReady =
@@ -2755,8 +2793,9 @@ function FormEditor({
                   value={
                     !form.startMetaEventName
                       ? ""
-                      : formMetaEventOptions.includes(
-                            form.startMetaEventName as (typeof formMetaEventOptions)[number],
+                      : isStandardFormSelection(
+                            form.startMetaEventName,
+                            form.metaStandardEvents?.start,
                           )
                         ? form.startMetaEventName
                         : "custom"
@@ -2764,6 +2803,12 @@ function FormEditor({
                   onChange={(event) =>
                     onChange(
                       {
+                        metaStandardEvents: {
+                          ...form.metaStandardEvents,
+                          start:
+                            event.target.value !== "custom" &&
+                            event.target.value !== "",
+                        },
                         startMetaEventName:
                           event.target.value === "custom"
                             ? "FormStarted"
@@ -2784,15 +2829,22 @@ function FormEditor({
                 </select>
               </label>
               {form.startMetaEventName &&
-                !formMetaEventOptions.includes(
-                  form.startMetaEventName as (typeof formMetaEventOptions)[number],
+                !isStandardFormSelection(
+                  form.startMetaEventName,
+                  form.metaStandardEvents?.start,
                 ) && (
                   <Editor
                     label="Nama event custom mulai mengisi"
                     value={form.startMetaEventName}
                     onChange={(startMetaEventName) =>
                       onChange(
-                        { startMetaEventName },
+                        {
+                          startMetaEventName,
+                          metaStandardEvents: {
+                            ...form.metaStandardEvents,
+                            start: false,
+                          },
+                        },
                         "form-start-meta-event-custom",
                       )
                     }
@@ -2813,6 +2865,10 @@ function FormEditor({
                     const value = event.target.value;
                     onChange(
                       {
+                        metaStandardEvents: {
+                          ...form.metaStandardEvents,
+                          submit: value !== "custom" && value !== "",
+                        },
                         metaEventName:
                           value === ""
                             ? null
@@ -2839,7 +2895,16 @@ function FormEditor({
                   label="Nama event custom"
                   value={form.metaEventName}
                   onChange={(metaEventName) =>
-                    onChange({ metaEventName }, "form-meta-event-custom")
+                    onChange(
+                      {
+                        metaEventName,
+                        metaStandardEvents: {
+                          ...form.metaStandardEvents,
+                          submit: false,
+                        },
+                      },
+                      "form-meta-event-custom",
+                    )
                   }
                   onBlur={onEditEnd}
                 />
@@ -2850,8 +2915,9 @@ function FormEditor({
                   value={
                     !form.thankYouMetaEventName
                       ? ""
-                      : formMetaEventOptions.includes(
-                            form.thankYouMetaEventName as (typeof formMetaEventOptions)[number],
+                      : isStandardFormSelection(
+                            form.thankYouMetaEventName,
+                            form.metaStandardEvents?.thankYou,
                           )
                         ? form.thankYouMetaEventName
                         : "custom"
@@ -2859,6 +2925,12 @@ function FormEditor({
                   onChange={(event) =>
                     onChange(
                       {
+                        metaStandardEvents: {
+                          ...form.metaStandardEvents,
+                          thankYou:
+                            event.target.value !== "custom" &&
+                            event.target.value !== "",
+                        },
                         thankYouMetaEventName:
                           event.target.value === "custom"
                             ? "FormThankYou"
@@ -2879,36 +2951,51 @@ function FormEditor({
                 </select>
               </label>
               {form.thankYouMetaEventName &&
-                !formMetaEventOptions.includes(
-                  form.thankYouMetaEventName as (typeof formMetaEventOptions)[number],
+                !isStandardFormSelection(
+                  form.thankYouMetaEventName,
+                  form.metaStandardEvents?.thankYou,
                 ) && (
                   <Editor
                     label="Nama event custom popup"
                     value={form.thankYouMetaEventName}
                     onChange={(thankYouMetaEventName) =>
                       onChange(
-                        { thankYouMetaEventName },
+                        {
+                          thankYouMetaEventName,
+                          metaStandardEvents: {
+                            ...form.metaStandardEvents,
+                            thankYou: false,
+                          },
+                        },
                         "form-thank-you-meta-event-custom",
                       )
                     }
                     onBlur={onEditEnd}
                   />
                 )}
-              {form.metaEventName &&
-                form.metaEventName === form.thankYouMetaEventName && (
-                  <p className="text-xs text-muted-foreground">
-                    Event yang sama untuk submit dan popup dapat menghitung dua
-                    kejadian.
-                  </p>
-                )}
+              {(() => {
+                const names = [
+                  form.startMetaEventName,
+                  form.metaEventName,
+                  form.thankYouMetaEventName,
+                  form.whatsappMetaEventName,
+                ].filter(Boolean);
+                return new Set(names).size !== names.length;
+              })() && (
+                <p className="text-xs text-muted-foreground">
+                  Event yang sama pada beberapa tahap dapat menghitung beberapa
+                  kejadian.
+                </p>
+              )}
               <label className="block">
                 Event Meta saat menuju WhatsApp
                 <select
                   value={
                     !form.whatsappMetaEventName
                       ? ""
-                      : metaCtaEventNames.includes(
-                            form.whatsappMetaEventName as (typeof metaCtaEventNames)[number],
+                      : isStandardFormSelection(
+                            form.whatsappMetaEventName,
+                            form.metaStandardEvents?.whatsapp,
                           )
                         ? form.whatsappMetaEventName
                         : "custom"
@@ -2916,6 +3003,12 @@ function FormEditor({
                   onChange={(event) =>
                     onChange(
                       {
+                        metaStandardEvents: {
+                          ...form.metaStandardEvents,
+                          whatsapp:
+                            event.target.value !== "custom" &&
+                            event.target.value !== "",
+                        },
                         whatsappMetaEventName:
                           event.target.value === "custom"
                             ? "FormWhatsapp"
@@ -2931,7 +3024,7 @@ function FormEditor({
                       ? "Jangan kirim event Meta"
                       : "Gunakan tracking klik WhatsApp biasa"}
                   </option>
-                  {metaCtaEventNames.map((eventName) => (
+                  {formMetaEventNames.map((eventName) => (
                     <option key={eventName} value={eventName}>
                       {eventName}
                     </option>
@@ -2940,15 +3033,22 @@ function FormEditor({
                 </select>
               </label>
               {form.whatsappMetaEventName &&
-                !metaCtaEventNames.includes(
-                  form.whatsappMetaEventName as (typeof metaCtaEventNames)[number],
+                !isStandardFormSelection(
+                  form.whatsappMetaEventName,
+                  form.metaStandardEvents?.whatsapp,
                 ) && (
                   <Editor
                     label="Nama event custom WhatsApp"
                     value={form.whatsappMetaEventName}
                     onChange={(whatsappMetaEventName) =>
                       onChange(
-                        { whatsappMetaEventName },
+                        {
+                          whatsappMetaEventName,
+                          metaStandardEvents: {
+                            ...form.metaStandardEvents,
+                            whatsapp: false,
+                          },
+                        },
                         "form-whatsapp-meta-event-custom",
                       )
                     }
@@ -2956,9 +3056,72 @@ function FormEditor({
                   />
                 )}
               <p className="text-xs leading-5 text-muted-foreground">
-                Event tidak memuat jawaban form. Untuk pengalihan otomatis,
-                pilih event WhatsApp agar percobaan pengalihan tercatat di Meta.
+                Untuk pengalihan otomatis, pilih event WhatsApp agar percobaan
+                pengalihan tercatat di Meta.
               </p>
+              {[
+                form.startMetaEventName,
+                form.metaEventName,
+                form.thankYouMetaEventName,
+                form.whatsappMetaEventName,
+              ].includes("Purchase") && (
+                <p className="text-xs text-muted-foreground">
+                  Purchase digunakan untuk pembelian nyata; event Form tidak
+                  mengirim nilai atau mata uang.
+                </p>
+              )}
+              <fieldset className="space-y-3 border-t border-border pt-4">
+                <legend className="text-sm font-semibold">
+                  Pencocokan Meta (opsional)
+                </legend>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Pilih hanya data yang boleh digunakan untuk pengukuran iklan
+                  Meta. Nilai diproses di server dan dikirim sebagai hash
+                  setelah Form tersimpan. Pastikan pemberitahuan privasi sesuai.
+                  Jika nama lengkap dipilih, hanya kata pertama digunakan
+                  sebagai nama depan; nomor lokal 0 memakai kode Indonesia.
+                  Event WhatsApp biasa tidak menyertakan data Form: pilih event
+                  Meta WhatsApp untuk menggunakan pencocokan.
+                </p>
+                {(
+                  [
+                    ["emailField", "Email", "email"],
+                    ["phoneField", "Telepon / WhatsApp", "tel"],
+                    ["firstNameField", "Nama depan", "text"],
+                  ] as const
+                ).map(([key, title, fieldType]) => (
+                  <label key={key} className="block text-sm">
+                    {title}
+                    <select
+                      value={form.metaMatching?.[key] ?? ""}
+                      onChange={(event) =>
+                        onChange(
+                          {
+                            metaMatching: {
+                              ...form.metaMatching,
+                              [key]: event.target.value || undefined,
+                            },
+                          },
+                          "form-meta-matching",
+                        )
+                      }
+                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                    >
+                      <option value="">Tidak digunakan</option>
+                      {form.fields
+                        .filter(
+                          (field) =>
+                            field.type === fieldType || field.type === "text",
+                        )
+                        .map((field) => (
+                          <option key={field.id} value={field.name}>
+                            {field.label}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ))}
+              </fieldset>
             </fieldset>
             <details className="border-t border-border pt-4" open>
               <summary className="cursor-pointer text-sm font-semibold">

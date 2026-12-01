@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   config: vi.fn(),
   cookies: vi.fn(),
   branchConfig: vi.fn(),
+  decrypt: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/client", () => ({ getDatabase: mocks.db }));
@@ -31,6 +32,7 @@ vi.mock("@/modules/tracking/journey", () => ({
 }));
 vi.mock("@/modules/form-submissions/crypto", () => ({
   hashFormContinuationToken: () => "hash",
+  decryptFormValues: mocks.decrypt,
 }));
 vi.mock("@/modules/form-submissions/rate-limit", () => ({
   canSubmitForm: () => true,
@@ -73,6 +75,48 @@ describe("Form tracking route", () => {
       pixelId: "123456",
       capiAccessToken: "branch-token",
     });
+  });
+  it("passes only opted-in response data to server-side matching", async () => {
+    mocks.db.mockReturnValue(
+      database([
+        [
+          {
+            branchId,
+            valuesEncrypted: "encrypted",
+            formSchema: {
+              metaMatching: { phoneField: "phone" },
+              metaTracking: {
+                eventId,
+                eventName: "Lead",
+                productCategory: "cincin",
+                branchName: "Pusat",
+              },
+            },
+          },
+        ],
+      ]),
+    );
+    mocks.decrypt.mockReturnValue({ phone: "08123456789" });
+    const response = await POST(
+      request(
+        JSON.stringify({
+          eventId,
+          trackingToken: "a".repeat(43),
+          pixelId: "123456",
+        }),
+      ),
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      { phoneField: "phone" },
+      { phone: "08123456789" },
+    );
+    expect(JSON.stringify(await response.json())).not.toContain("08123456789");
   });
   it("logs only a safe failure category without blocking the visitor", async () => {
     mocks.db.mockReturnValue(
@@ -156,6 +200,8 @@ describe("Form tracking route", () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
+      undefined,
+      undefined,
     );
   });
   it("does not send CAPI if the browser Pixel differs from the saved configuration", async () => {
@@ -215,6 +261,8 @@ describe("Form tracking route", () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({ pixelId: "123456" }),
+      undefined,
+      undefined,
     );
   });
   it("ignores a start event from an outdated published Form", async () => {

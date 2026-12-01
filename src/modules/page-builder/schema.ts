@@ -129,12 +129,7 @@ const responseIdentitySchema = z.object({
   contactField: z.string().trim().min(1).max(40).optional(),
 });
 
-const formMetaEventSchema = metaCtaEventOverrideSchema
-  .nullable()
-  .refine(
-    (value) => value !== "Contact",
-    "Contact hanya dikirim saat pengunjung membuka WhatsApp.",
-  );
+const formMetaEventSchema = metaCtaEventOverrideSchema.nullable();
 
 const sectionTitleSchema = z
   .object({
@@ -273,6 +268,13 @@ export const pageBuilderBlockSchema = z.discriminatedUnion("type", [
     submissionDestination: z.enum(["database", "google_sheets"]).optional(),
     googleSheets: googleSheetsDraftDestinationSchema.optional(),
     responseIdentity: responseIdentitySchema.optional(),
+    metaMatching: z
+      .object({
+        emailField: z.string().min(1).max(40).optional(),
+        phoneField: z.string().min(1).max(40).optional(),
+        firstNameField: z.string().min(1).max(40).optional(),
+      })
+      .optional(),
     metaConfig: z
       .discriminatedUnion("mode", [
         z.object({ mode: z.literal("inherit") }),
@@ -283,6 +285,14 @@ export const pageBuilderBlockSchema = z.discriminatedUnion("type", [
           pixelId: z.string().regex(/^\d{1,32}$/),
         }),
       ])
+      .optional(),
+    metaStandardEvents: z
+      .object({
+        start: z.boolean().optional(),
+        submit: z.boolean().optional(),
+        thankYou: z.boolean().optional(),
+        whatsapp: z.boolean().optional(),
+      })
       .optional(),
     metaEventName: formMetaEventSchema.optional(),
     startMetaEventName: formMetaEventSchema.optional(),
@@ -307,6 +317,22 @@ export const pageBuilderBlocksSchema = z
       context.addIssue({ code: "custom", message: "ID blok harus unik." });
     }
     for (const block of blocks) {
+      if (block.type === "form" && block.metaMatching) {
+        const fields = new Map(
+          block.fields.map((field) => [field.name, field.type]),
+        );
+        for (const [name, allowed] of [
+          [block.metaMatching.emailField, ["email", "text"]],
+          [block.metaMatching.phoneField, ["tel", "text"]],
+          [block.metaMatching.firstNameField, ["text"]],
+        ] as const) {
+          if (name && !allowed.some((type) => fields.get(name) === type))
+            context.addIssue({
+              code: "custom",
+              message: "Periksa field pencocokan Meta pada konfigurasi Form.",
+            });
+        }
+      }
       if (
         block.type === "form" &&
         new Set(block.fields.map((field) => field.name)).size !==

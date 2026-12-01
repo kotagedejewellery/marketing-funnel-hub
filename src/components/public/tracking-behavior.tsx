@@ -7,6 +7,7 @@ import type { BrowserMetaTrackingConfig } from "@/modules/tracking/branch-meta-c
 import type { CanonicalEvent } from "@/modules/tracking/event";
 import {
   parseMetaCtaEventOverride,
+  isFormMetaStandardEvent,
   parseMetaStandardEventName,
   resolveMetaProviderEvent,
 } from "@/modules/tracking/meta-event";
@@ -54,6 +55,7 @@ type FormSubmissionEventDetail = {
   branchName?: string;
   productSlug?: string;
   stage?: "whatsapp" | "start";
+  isStandard?: boolean;
   metaConfig?: { mode: "inherit" | "disabled" | "custom"; pixelId?: string };
 };
 
@@ -316,11 +318,7 @@ export function TrackingBehavior({
       const detail = event.detail;
       if (!isFormSubmissionEventDetail(detail)) return;
       const eventName = parseMetaCtaEventOverride(detail.eventName);
-      if (
-        !eventName ||
-        (eventName === "Contact" && detail.stage !== "whatsapp")
-      )
-        return;
+      if (!eventName) return;
       const product = detail.productSlug
         ? { id: detail.productId, slug: detail.productSlug, branches: [] }
         : byId.get(detail.productId);
@@ -347,7 +345,8 @@ export function TrackingBehavior({
         try {
           const browser = window as ProviderWindow;
           browser.fbq!(
-            parseMetaStandardEventName(eventName)
+            parseMetaStandardEventName(eventName) ||
+              (detail.isStandard === true && isFormMetaStandardEvent(eventName))
               ? "trackSingle"
               : "trackSingleCustom",
             formPixelId,

@@ -41,11 +41,13 @@ export function BuilderForm({
     eventId: string;
     eventName: string;
     trackingToken: string;
+    isStandard?: boolean;
   } | null>(null);
   const whatsappEventRef = useRef<{
     eventId: string;
     eventName: string;
     trackingToken: string;
+    isStandard?: boolean;
   } | null>(null);
   const [pending, setPending] = useState(false);
   const startedRef = useRef(false);
@@ -151,16 +153,19 @@ export function BuilderForm({
           eventId: string;
           eventName: string;
           trackingToken: string;
+          isStandard?: boolean;
         };
         thankYouMetaTracking?: {
           eventId: string;
           eventName: string;
           trackingToken: string;
+          isStandard?: boolean;
         };
         whatsappMetaTracking?: {
           eventId: string;
           eventName: string;
           trackingToken: string;
+          isStandard?: boolean;
         };
         error?: { message?: string };
         metaConfig?: FormBlock["metaConfig"];
@@ -192,6 +197,7 @@ export function BuilderForm({
             detail: {
               eventId: result.metaTracking.eventId,
               eventName: result.metaTracking.eventName,
+              isStandard: result.metaTracking.isStandard,
               trackingToken: result.metaTracking.trackingToken,
               formId: block.id,
               branchSlug,
@@ -323,6 +329,7 @@ export function BuilderForm({
             detail: {
               eventId: crypto.randomUUID(),
               eventName: block.startMetaEventName,
+              isStandard: block.metaStandardEvents?.start === true,
               stage: "start",
               formId: block.id,
               branchSlug,
@@ -423,6 +430,14 @@ export function BuilderForm({
       </div>
       <p className="mt-4 text-xs leading-5 text-muted-foreground">
         {block.privacyNotice}
+        {block.metaMatching &&
+          Object.values(block.metaMatching).some(Boolean) && (
+            <>
+              {" "}
+              Data kontak yang dipilih dapat digunakan untuk pengukuran iklan
+              Meta dalam bentuk hash.
+            </>
+          )}
       </p>
       {message && (
         <p role="alert" className="mt-3 text-sm text-destructive">

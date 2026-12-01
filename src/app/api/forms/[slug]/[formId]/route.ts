@@ -178,13 +178,25 @@ export async function POST(
   const continuationToken = createFormContinuationToken();
   const identity = identitySummary(form, values);
   const metaTracking = form.metaEventName
-    ? { eventId: randomUUID(), eventName: form.metaEventName }
+    ? {
+        eventId: randomUUID(),
+        eventName: form.metaEventName,
+        ...(form.metaStandardEvents?.submit && { isStandard: true }),
+      }
     : null;
   const thankYouMetaTracking = form.thankYouMetaEventName
-    ? { eventId: randomUUID(), eventName: form.thankYouMetaEventName }
+    ? {
+        eventId: randomUUID(),
+        eventName: form.thankYouMetaEventName,
+        ...(form.metaStandardEvents?.thankYou && { isStandard: true }),
+      }
     : null;
   const whatsappMetaTracking = form.whatsappMetaEventName
-    ? { eventId: randomUUID(), eventName: form.whatsappMetaEventName }
+    ? {
+        eventId: randomUUID(),
+        eventName: form.whatsappMetaEventName,
+        ...(form.metaStandardEvents?.whatsapp && { isStandard: true }),
+      }
     : null;
   let googleSheetsDeliveryId: string | null = null;
   try {
@@ -202,6 +214,7 @@ export async function POST(
             ...(form.responseIdentity && {
               responseIdentity: form.responseIdentity,
             }),
+            ...(form.metaMatching && { metaMatching: form.metaMatching }),
             ...(metaTracking && {
               metaTracking: {
                 ...metaTracking,

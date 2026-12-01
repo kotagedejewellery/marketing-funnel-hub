@@ -323,6 +323,67 @@ describe("TrackingBehavior", () => {
       new CustomEvent("kgj:form-submitted", {
         detail: {
           eventId,
+          eventName: "Schedule",
+          trackingToken: "tracking-token",
+          formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+        },
+      }),
+    );
+    expect(pixel).toHaveBeenLastCalledWith(
+      "trackSingleCustom",
+      "123456",
+      "Schedule",
+      expect.any(Object),
+      { eventID: eventId },
+    );
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
+          eventName: "Schedule",
+          isStandard: true,
+          trackingToken: "tracking-token",
+          formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+        },
+      }),
+    );
+    expect(pixel).toHaveBeenLastCalledWith(
+      "trackSingle",
+      "123456",
+      "Schedule",
+      expect.any(Object),
+      { eventID: eventId },
+    );
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
+          eventName: "Contact",
+          stage: "start",
+          formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+        },
+      }),
+    );
+    expect(pixel).toHaveBeenLastCalledWith(
+      "trackSingle",
+      "123456",
+      "Contact",
+      expect.any(Object),
+      { eventID: eventId },
+    );
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
           eventName: "Lead",
           trackingToken: "tracking-token",
           formId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",

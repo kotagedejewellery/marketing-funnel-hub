@@ -29,6 +29,24 @@ export const metaCtaEventNames = [
   "Contact",
 ] as const;
 
+export const formMetaEventNames = [
+  ...metaCtaEventNames,
+  "Search",
+  "Schedule",
+  "FindLocation",
+  "CustomizeProduct",
+  "Donate",
+  "StartTrial",
+  "SubmitApplication",
+  "Subscribe",
+] as const;
+
+export function isFormMetaStandardEvent(value: string) {
+  return formMetaEventNames.includes(
+    value as (typeof formMetaEventNames)[number],
+  );
+}
+
 export type MetaCtaEventName = (typeof metaCtaEventNames)[number];
 
 export const metaCtaEventOverrideSchema = z

@@ -918,6 +918,47 @@ describe("BranchPageBuilder", () => {
       within(dialog).getByRole("group", { name: "Tracking Form" }),
     ).toBeVisible();
     expect(within(dialog).getByLabelText("Sumber Meta Form")).toBeDisabled();
+    for (const stage of [
+      "Event Meta saat mulai mengisi",
+      "Event Meta setelah respons tersimpan",
+      "Event Meta saat popup berhasil tampil",
+      "Event Meta saat menuju WhatsApp",
+    ]) {
+      expect(
+        within(within(dialog).getByLabelText(stage)).getByRole("option", {
+          name: "Contact",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(within(dialog).getByLabelText(stage)).getByRole("option", {
+          name: "Schedule",
+        }),
+      ).toBeInTheDocument();
+    }
+    expect(
+      within(within(dialog).getByLabelText("Email")).getByRole("option", {
+        name: "Nama",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.change(
+      within(dialog).getByLabelText("Event Meta saat mulai mengisi"),
+      { target: { value: "Schedule" } },
+    );
+    expect(
+      within(dialog).getByLabelText("Event Meta saat mulai mengisi"),
+    ).toHaveValue("Schedule");
+    fireEvent.change(
+      within(dialog).getByLabelText("Event Meta saat popup berhasil tampil"),
+      { target: { value: "Purchase" } },
+    );
+    expect(
+      within(dialog).getByText(/Purchase digunakan untuk pembelian nyata/),
+    ).toBeVisible();
+    expect(within(dialog).getByLabelText("Nama depan")).toHaveValue("");
+    fireEvent.change(within(dialog).getByLabelText("Nama depan"), {
+      target: { value: "nama" },
+    });
+    expect(within(dialog).getByLabelText("Nama depan")).toHaveValue("nama");
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Tutup dialog" }),

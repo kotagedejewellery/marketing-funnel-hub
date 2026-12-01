@@ -231,6 +231,28 @@ describe("Branch Page Builder schema", () => {
     expect(pageBuilderBlocksSchema.safeParse([form]).success).toBe(true);
     expect(
       pageBuilderBlocksSchema.safeParse([
+        {
+          ...form,
+          startMetaEventName: "Contact",
+          metaEventName: "Contact",
+          thankYouMetaEventName: "Contact",
+          whatsappMetaEventName: "Contact",
+          metaMatching: { firstNameField: "nama" },
+        },
+      ]).success,
+    ).toBe(true);
+    expect(
+      pageBuilderBlocksSchema.safeParse([
+        { ...form, metaMatching: { emailField: "nama", phoneField: "nama" } },
+      ]).success,
+    ).toBe(true);
+    expect(
+      pageBuilderBlocksSchema.safeParse([
+        { ...form, metaMatching: { emailField: "model" } },
+      ]).success,
+    ).toBe(false);
+    expect(
+      pageBuilderBlocksSchema.safeParse([
         { ...form, fields: [{ ...form.fields[0] }, { ...form.fields[0] }] },
       ]).success,
     ).toBe(false);

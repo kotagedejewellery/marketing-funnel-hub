@@ -23,7 +23,10 @@ import {
   sessionCookieName,
 } from "@/modules/tracking/journey";
 import { sendFormMetaCapi } from "@/modules/tracking/meta-capi";
-import { hashFormContinuationToken } from "@/modules/form-submissions/crypto";
+import {
+  decryptFormValues,
+  hashFormContinuationToken,
+} from "@/modules/form-submissions/crypto";
 import { canSubmitForm } from "@/modules/form-submissions/rate-limit";
 import { pageBuilderBlocksSchema } from "@/modules/page-builder/schema";
 
@@ -60,6 +63,13 @@ const trackedEventSchema = z.object({
   branchName: z.string().trim().min(1).max(160),
 });
 const formSchema = z.object({
+  metaMatching: z
+    .object({
+      emailField: z.string().min(1).max(40).optional(),
+      phoneField: z.string().min(1).max(40).optional(),
+      firstNameField: z.string().min(1).max(40).optional(),
+    })
+    .optional(),
   metaConfig: z
     .discriminatedUnion("mode", [
       z.object({ mode: z.literal("inherit") }),
@@ -266,6 +276,7 @@ export async function POST(
     .select({
       branchId: branches.id,
       formSchema: formSubmissions.formSchema,
+      valuesEncrypted: formSubmissions.valuesEncrypted,
     })
     .from(formSubmissions)
     .innerJoin(branches, eq(formSubmissions.branchId, branches.id))
@@ -325,6 +336,18 @@ export async function POST(
         input.data.pixelId !== metaConfig.pixelId
       )
         return Response.json({ ok: true });
+      let matchingValues: Record<string, string | boolean> | undefined;
+      if (
+        snapshot.success &&
+        snapshot.data.metaMatching &&
+        submission.valuesEncrypted
+      ) {
+        try {
+          matchingValues = decryptFormValues(submission.valuesEncrypted);
+        } catch {
+          /* The form event remains best-effort. */
+        }
+      }
       const delivery = await sendFormMetaCapi(
         {
           eventId: input.data.eventId,
@@ -347,6 +370,8 @@ export async function POST(
           externalId: cookieStore.get(externalIdCookieName)?.value,
         },
         metaConfig,
+        snapshot.success ? snapshot.data.metaMatching : undefined,
+        matchingValues,
       );
       if (metaConfig.pixelId)
         logFormDeliveryFailure(params.data.formId, delivery);

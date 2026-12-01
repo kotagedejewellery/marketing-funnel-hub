@@ -84,6 +84,9 @@ describe("POST /api/forms/[slug]/[formId]", () => {
               submitLabel: "Kirim",
               privacyNotice: "Data disimpan KGJ.",
               assignmentId,
+              metaMatching: { firstNameField: "nama" },
+              metaEventName: "Schedule",
+              metaStandardEvents: { submit: true },
               submissionDestination: "google_sheets",
               googleSheets: {
                 spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
@@ -150,6 +153,7 @@ describe("POST /api/forms/[slug]/[formId]", () => {
       ctaLabel: "Hubungi Jakarta",
       whatsappUrl: expect.stringContaining("https://wa.me/628111111111"),
       continuationToken: "continuation-token",
+      metaTracking: { eventName: "Schedule", isStandard: true },
     });
     expect(submissionValues).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -157,6 +161,13 @@ describe("POST /api/forms/[slug]/[formId]", () => {
         productBranchId: assignmentId,
         formBlockId: formId,
         valuesEncrypted: "encrypted-values",
+        formSchema: expect.objectContaining({
+          metaMatching: { firstNameField: "nama" },
+          metaTracking: expect.objectContaining({
+            eventName: "Schedule",
+            isStandard: true,
+          }),
+        }),
       }),
     );
     expect(mocks.deliverGoogleSheetsFormSubmission).toHaveBeenCalledWith(
