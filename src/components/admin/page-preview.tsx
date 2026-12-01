@@ -28,9 +28,10 @@ export function PagePreview({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-serif text-2xl">Pratinjau</h2>
+          <h2 className="font-serif text-2xl">Pratinjau Builder</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Pratinjau tersimpan otomatis · tanpa tracking
+            Menampilkan susunan awal atau draft terakhir yang tersimpan · tanpa
+            tracking. Perubahan blok tampil di publik setelah diterbitkan.
           </p>
         </div>
         <div className="flex items-center gap-3">

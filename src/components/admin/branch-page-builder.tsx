@@ -182,6 +182,8 @@ export function BranchPageBuilder({
   const [canvasFocusId, setCanvasFocusId] = useState<string | null>(
     selectedInitialBlockId,
   );
+  const [repairRequest, setRepairRequest] = useState(0);
+  const repairFormIdRef = useRef<string | null>(null);
   const [touchDragId, setTouchDragId] = useState<string | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [removedBlock, setRemovedBlock] = useState<{
@@ -193,6 +195,7 @@ export function BranchPageBuilder({
   const latestInitialRevisionRef = useRef(initialRevision);
   const sourceDataTriggerRef = useRef<HTMLButtonElement | null>(null);
   const canvasBlockRefs = useRef(new Map<string, HTMLLIElement>());
+  const inspectorHeadingRef = useRef<HTMLHeadingElement>(null);
   const restoreSourceDataFocusRef = useRef(false);
   const selected = blocks.find((block) => block.id === selectedId) ?? null;
   const selectedDataContext = selected
@@ -206,6 +209,19 @@ export function BranchPageBuilder({
   const draftReadiness = pageBuilderBlocksSchema.safeParse(blocks);
   const publishReadiness = pageBuilderPublishBlocksSchema.safeParse(blocks);
   const referenceIssue = unavailableReferenceIssue(blocks, catalog);
+  const referenceBlock = blocks.find((block) =>
+    sourceReferenceIssue(block, catalog),
+  );
+  const validationIssue = publishReadiness.success
+    ? null
+    : publishReadiness.error.issues[0];
+  const validationIndex =
+    typeof validationIssue?.path[0] === "number"
+      ? validationIssue.path[0]
+      : blocks.findIndex(
+          (block) => !pageBuilderBlocksSchema.safeParse([block]).success,
+        );
+  const issueBlock = referenceBlock ?? blocks[validationIndex];
   const saveIssue =
     referenceIssue ??
     (!draftReadiness.success
@@ -223,7 +239,7 @@ export function BranchPageBuilder({
       ? "Tambahkan minimal satu blok sebelum menerbitkan."
       : (referenceIssue ??
         (!publishReadiness.success
-          ? "Lengkapi pengaturan blok yang masih belum valid."
+          ? validationMessage(validationIssue ?? undefined)
           : null));
   const hasActiveProductCta = catalog.products.some(
     (product) => product.assignment,
@@ -280,6 +296,17 @@ export function BranchPageBuilder({
     block.querySelector<HTMLButtonElement>("button")?.focus();
     setCanvasFocusId(null);
   }, [blocks, canvasFocusId, sourceDataOpen]);
+
+  useEffect(() => {
+    if (
+      !repairFormIdRef.current ||
+      selected?.id !== repairFormIdRef.current ||
+      selected.type !== "form"
+    )
+      return;
+    document.getElementById("builder-form-configuration-trigger")?.click();
+    repairFormIdRef.current = null;
+  }, [repairRequest, selected]);
 
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -675,41 +702,84 @@ export function BranchPageBuilder({
                     : saveIssue
                       ? "Lengkapi pengaturan sebelum perubahan dapat disimpan"
                       : "Perubahan akan tersimpan otomatis"
-                : "Perubahan tersimpan otomatis"}
+                : savedRevision === null
+                  ? "Susunan awal belum disimpan sebagai draft"
+                  : "Draft tersimpan otomatis"}
           </p>
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
             <span className="font-semibold">
-              {hasUnpublishedChanges ? "Belum diterbitkan" : "Sudah terbit"}
+              {hasUnpublishedChanges
+                ? "Perubahan belum diterbitkan"
+                : referenceIssue
+                  ? "Periksa data halaman"
+                  : "Halaman publik sudah sesuai"}
             </span>{" "}
             {hasUnpublishedChanges
-              ? "Perubahan tersimpan belum tampil di halaman publik."
-              : publishedAt
-                ? `Sama dengan halaman publik sejak ${new Intl.DateTimeFormat(
-                    "id-ID",
-                    {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    },
-                  ).format(new Date(publishedAt))}.`
-                : "Sama dengan halaman publik."}
+              ? "Draft belum tampil di halaman publik."
+              : referenceIssue
+                ? "Data yang digunakan halaman tidak tersedia."
+                : publishedAt
+                  ? `Sama dengan halaman publik sejak ${new Intl.DateTimeFormat(
+                      "id-ID",
+                      {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      },
+                    ).format(new Date(publishedAt))}.`
+                  : "Sama dengan halaman publik."}
           </p>
-          <p
-            role="status"
-            aria-live="polite"
-            className={`mt-2 text-xs leading-5 ${
-              publishIssue ? "text-muted-foreground" : "text-foreground"
-            }`}
-          >
-            <span className="font-semibold">
-              {publishIssue ? "Belum siap diterbitkan" : "Siap diterbitkan"}
-            </span>{" "}
-            {publishIssue ??
-              (!hasVisibleBlock
-                ? "Tidak ada blok yang tampil di halaman publik."
-                : hasVisibleProductCta
-                  ? "CTA WhatsApp tampil dan pengaturan blok telah diperiksa."
-                  : "Halaman tetap dapat diterbitkan tanpa CTA WhatsApp produk yang tampil.")}
-          </p>
+          {(hasUnpublishedChanges || referenceIssue) && (
+            <p
+              role="status"
+              aria-live="polite"
+              className={`mt-2 text-xs leading-5 ${
+                publishIssue ? "text-muted-foreground" : "text-foreground"
+              }`}
+            >
+              <span className="font-semibold">
+                {referenceIssue && !hasUnpublishedChanges
+                  ? "Data blok tidak tersedia"
+                  : publishIssue
+                    ? "Belum siap diterbitkan"
+                    : "Siap diterbitkan"}
+              </span>{" "}
+              {publishIssue && issueBlock && (
+                <>{label(issueBlock, catalog)}: </>
+              )}
+              {publishIssue ??
+                (!hasVisibleBlock
+                  ? "Tidak ada blok yang tampil di halaman publik."
+                  : hasVisibleProductCta
+                    ? "CTA WhatsApp tampil dan pengaturan blok telah diperiksa."
+                    : "Halaman tetap dapat diterbitkan tanpa CTA WhatsApp produk yang tampil.")}
+            </p>
+          )}
+          {(hasUnpublishedChanges || referenceIssue) &&
+            publishIssue &&
+            issueBlock && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedId(issueBlock.id);
+                  if (
+                    !referenceIssue &&
+                    issueBlock.type === "form" &&
+                    validationIssue?.path.includes("googleSheets")
+                  ) {
+                    repairFormIdRef.current = issueBlock.id;
+                    setRepairRequest((current) => current + 1);
+                  } else {
+                    inspectorHeadingRef.current?.scrollIntoView?.({
+                      block: "nearest",
+                    });
+                    inspectorHeadingRef.current?.focus();
+                  }
+                }}
+                className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Perbaiki {label(issueBlock, catalog)}
+              </button>
+            )}
           {needsPrivacyUrl && (
             <p
               role="status"
@@ -1084,7 +1154,13 @@ export function BranchPageBuilder({
         </div>
 
         <aside className="border-t border-border bg-card p-5 2xl:border-t-0 2xl:border-l">
-          <h2 className="font-semibold">Pengaturan blok</h2>
+          <h2
+            ref={inspectorHeadingRef}
+            tabIndex={-1}
+            className="font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            Pengaturan blok
+          </h2>
           {selected ? (
             <div className="mt-4 space-y-4 text-sm">
               <p className="text-xs font-semibold text-muted-foreground">
@@ -1466,7 +1542,7 @@ function SourceDataDrawer({
               >
                 {activeTool
                   ? "Hanya pengaturan yang terkait dengan blok terpilih ditampilkan di sini."
-                  : "Pilih data yang ingin dikelola untuk halaman cabang ini."}
+                  : "Pilih data yang ingin dikelola. Perubahan data yang digunakan halaman dapat langsung tampil di publik setelah disimpan."}
               </p>
             </div>
             <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
@@ -1493,8 +1569,9 @@ function SourceDataDrawer({
             {activeTool ? (
               <>
                 <p className="rounded-xl bg-secondary px-4 py-3 text-sm leading-6 text-muted-foreground">
-                  Perubahan data di sini disimpan langsung. Posisi dan blok
-                  halaman tersimpan otomatis; terbitkan perubahan saat siap.
+                  Perubahan data di sini dapat langsung tampil di halaman publik
+                  setelah disimpan. Posisi dan pengaturan blok tersimpan sebagai
+                  draft; terbitkan perubahan saat siap.
                 </p>
                 {pageDataToolSummaryIds[activeTool] && (
                   <p className="text-sm leading-6 text-muted-foreground">
@@ -2220,6 +2297,7 @@ function FormEditor({
         <FormDialog
           title="Konfigurasi Form"
           triggerLabel="Atur konfigurasi Form"
+          triggerId="builder-form-configuration-trigger"
           closeOnSave={false}
           initiallyOpen={initialConfigurationOpen}
         >
@@ -4005,6 +4083,22 @@ function unavailableReferenceIssue(
     if (issue) return issue;
   }
   return null;
+}
+
+function validationMessage(
+  issue: { code: string; message: string; path: PropertyKey[] } | undefined,
+) {
+  if (issue?.code === "custom") return issue.message;
+  const field = issue?.path.at(-1);
+  if (field === "title") return "Isi judul Form.";
+  if (field === "text") return "Isi teks blok.";
+  if (field === "label") return "Isi nama pertanyaan Form.";
+  if (field === "submitLabel") return "Isi label tombol kirim Form.";
+  if (field === "privacyNotice") return "Isi pemberitahuan privasi Form.";
+  if (field === "fields") return "Tambahkan minimal satu pertanyaan Form.";
+  if (field === "options" || typeof field === "number")
+    return "Periksa pilihan pada pertanyaan Form.";
+  return "Lengkapi pengaturan blok yang masih belum valid.";
 }
 
 function sourceReferenceIssue(block: PageBuilderBlock, catalog: Catalog) {

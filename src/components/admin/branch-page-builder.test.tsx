@@ -72,6 +72,58 @@ describe("BranchPageBuilder", () => {
     });
   });
 
+  it("distinguishes an initial layout from a saved draft", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        initialRevision={null}
+        initialBlocks={[
+          {
+            id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "rich_text",
+            text: "Halo",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    expect(
+      screen.getByText("Susunan awal belum disimpan sebagai draft"),
+    ).toBeVisible();
+  });
+
+  it("warns when published content refers to unavailable data", () => {
+    const blocks = [
+      {
+        id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "product_cta" as const,
+        assignmentId: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        width: "full" as const,
+        isVisible: true,
+      },
+    ];
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        initialRevision={1}
+        initialBlocks={blocks}
+        publishedBlocks={blocks}
+        isPublished
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    expect(screen.getByText(/Data blok tidak tersedia/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Perbaiki/ })).toBeVisible();
+  });
+
   it("opens the Form selected from a response-management link", () => {
     render(
       <BranchPageBuilder
@@ -659,9 +711,7 @@ describe("BranchPageBuilder", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     await waitFor(() =>
-      expect(
-        screen.getAllByRole("button", { name: /Cincin/ })[0],
-      ).toHaveFocus(),
+      expect(screen.getByRole("button", { name: /^Cincin/ })).toHaveFocus(),
     );
   });
 
@@ -1764,6 +1814,152 @@ describe("BranchPageBuilder", () => {
     expect(
       screen.getByRole("button", { name: "Terbitkan perubahan" }),
     ).toBeDisabled();
+  });
+
+  it("identifies an unfinished image and opens its block settings", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialRevision={1}
+        initialBlocks={[
+          {
+            id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "rich_text",
+            text: "Halo",
+            width: "full",
+            isVisible: true,
+          },
+          {
+            id: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "image",
+            path: "",
+            alt: "",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    expect(screen.getByText("Draft tersimpan otomatis")).toBeVisible();
+    expect(screen.getByText(/Unggah gambar sebelum menerbitkan/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Terbitkan perubahan" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Perbaiki Gambar" }));
+    expect(screen.getByText("Sedang mengatur: Gambar")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Pengaturan blok" }),
+    ).toHaveFocus();
+  });
+
+  it("opens the Form settings when Google Sheets needs setup", async () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        initialRevision={1}
+        initialBlocks={[
+          {
+            id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "form",
+            title: "Konsultasi",
+            description: "",
+            submitLabel: "Kirim",
+            privacyNotice: "Data disimpan KGJ.",
+            assignmentId: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            submissionDestination: "google_sheets",
+            fields: [
+              {
+                id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+                name: "nama",
+                label: "Nama",
+                type: "text",
+                placeholder: "",
+                help: "",
+                required: true,
+                options: [],
+              },
+            ],
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [],
+          products: [
+            {
+              id: "product-1",
+              name: "Cincin",
+              assignment: { id: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4" },
+            },
+          ],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Perbaiki Konsultasi" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Konfigurasi Form" }),
+    ).toBeVisible();
+  });
+
+  it("explains which Form field needs a label", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        initialRevision={1}
+        initialBlocks={[
+          {
+            id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "form",
+            title: "Konsultasi",
+            description: "",
+            submitLabel: "Kirim",
+            privacyNotice: "Data disimpan KGJ.",
+            assignmentId: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            fields: [
+              {
+                id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+                name: "nama",
+                label: "",
+                type: "text",
+                placeholder: "",
+                help: "",
+                required: true,
+                options: [],
+              },
+            ],
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [],
+          products: [
+            {
+              id: "product-1",
+              name: "Cincin",
+              assignment: { id: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4" },
+            },
+          ],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    expect(screen.getByText(/Isi nama pertanyaan Form/)).toBeVisible();
   });
 
   it("marks a valid visible WhatsApp CTA as ready to publish", () => {

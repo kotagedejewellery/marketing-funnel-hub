@@ -27,6 +27,7 @@ export function useCloseFormDialog() {
 export function FormDialog({
   title,
   triggerLabel,
+  triggerId,
   children,
   primary = false,
   initiallyOpen = false,
@@ -36,6 +37,7 @@ export function FormDialog({
 }: {
   title: string;
   triggerLabel: string;
+  triggerId?: string;
   children: ReactNode;
   primary?: boolean;
   initiallyOpen?: boolean;
@@ -87,6 +89,7 @@ export function FormDialog({
     <>
       <button
         type="button"
+        id={triggerId}
         onClick={() => {
           if (dataTool && selectPageDataManager) {
             selectPageDataManager({ tool: dataTool });
