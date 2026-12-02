@@ -412,6 +412,7 @@ describe("TrackingBehavior", () => {
           eventId,
           trackingToken: "tracking-token",
           pagePath: window.location.pathname,
+          fbpBrowserPresent: true,
           eventName: "Lead",
           pixelId: "123456",
           assignmentId: "assignment-1",

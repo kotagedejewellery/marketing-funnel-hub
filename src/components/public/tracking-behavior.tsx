@@ -382,6 +382,7 @@ export function TrackingBehavior({
                 trackingToken: detail.trackingToken,
                 stage: detail.stage,
                 pagePath,
+                fbpBrowserPresent: hasCookie("_fbp"),
                 eventName: detail.eventName,
                 pixelId: formPixelId,
                 assignmentId: detail.assignmentId,

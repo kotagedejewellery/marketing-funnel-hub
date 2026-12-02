@@ -105,6 +105,7 @@ describe("Form tracking route", () => {
           eventId,
           trackingToken: "a".repeat(43),
           pixelId: "123456",
+          fbpBrowserPresent: true,
         }),
       ),
       context,
@@ -117,7 +118,7 @@ describe("Form tracking route", () => {
       expect.anything(),
       { phoneField: "phone" },
       { phone: "08123456789" },
-      { formId, decryptionFailed: false },
+      { formId, decryptionFailed: false, fbpBrowserPresent: true },
     );
     expect(JSON.stringify(await response.json())).not.toContain("08123456789");
   });
@@ -260,7 +261,7 @@ describe("Form tracking route", () => {
       expect.anything(),
       undefined,
       undefined,
-      { formId, decryptionFailed: false },
+      { formId, decryptionFailed: false, fbpBrowserPresent: undefined },
     );
   });
   it("does not send CAPI if the browser Pixel differs from the saved configuration", async () => {
@@ -332,7 +333,7 @@ describe("Form tracking route", () => {
       expect.objectContaining({ pixelId: "123456" }),
       undefined,
       undefined,
-      { formId, decryptionFailed: false },
+      { formId, decryptionFailed: false, fbpBrowserPresent: undefined },
     );
   });
   it("ignores a start event from an outdated published Form", async () => {

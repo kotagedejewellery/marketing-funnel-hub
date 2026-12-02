@@ -44,6 +44,7 @@ const bodySchema = z.discriminatedUnion("stage", [
     stage: z.literal("start"),
     eventId: z.uuid(),
     pagePath: z.string().max(121).optional(),
+    fbpBrowserPresent: z.boolean().optional(),
     eventName: z.string().max(100).optional(),
     pixelId: z.string().max(32).nullable().optional(),
     assignmentId: z.uuid().optional(),
@@ -53,6 +54,7 @@ const bodySchema = z.discriminatedUnion("stage", [
     eventId: z.uuid(),
     trackingToken: z.string().regex(/^[A-Za-z0-9_-]{40,128}$/),
     pagePath: z.string().max(121).optional(),
+    fbpBrowserPresent: z.boolean().optional(),
     pixelId: z.string().max(32).nullable().optional(),
   }),
 ]);
@@ -389,7 +391,11 @@ export async function POST(
         metaConfig,
         snapshot.success ? snapshot.data.metaMatching : undefined,
         matchingValues,
-        { formId: params.data.formId, decryptionFailed },
+        {
+          formId: params.data.formId,
+          decryptionFailed,
+          fbpBrowserPresent: input.data.fbpBrowserPresent,
+        },
       );
       if (metaConfig.pixelId)
         logFormDeliveryFailure(params.data.formId, delivery);

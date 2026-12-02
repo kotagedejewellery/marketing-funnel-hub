@@ -67,7 +67,7 @@ describe("Meta CAPI adapter", () => {
           attribution: event.attribution,
         },
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
       );
       expect(result).toBe("authorization");
       expect(JSON.stringify(log.mock.calls)).not.toContain("secret response");
@@ -85,7 +85,7 @@ describe("Meta CAPI adapter", () => {
       resolved,
       request,
       {
-        fbp: "fb.1.test",
+        fbp: "fb.1.1700000000000.123",
         externalId: "2ad5c767-2f2c-4d45-a790-b3ddc47e9d16",
       },
       "Contact",
@@ -95,7 +95,7 @@ describe("Meta CAPI adapter", () => {
       event_id: event.eventId,
       action_source: "website",
       user_data: {
-        fbp: "fb.1.test",
+        fbp: "fb.1.1700000000000.123",
         external_id: "2ad5c767-2f2c-4d45-a790-b3ddc47e9d16",
         client_user_agent: "Test Browser",
       },
@@ -137,7 +137,7 @@ describe("Meta CAPI adapter", () => {
         attribution: event.attribution,
       },
       request,
-      { fbp: "fb.1.test" },
+      { fbp: "fb.1.1700000000000.123" },
     );
 
     expect(payload?.data[0]).toMatchObject({
@@ -218,6 +218,36 @@ describe("Meta CAPI adapter", () => {
     expect(payload("catatan 08123456789", "Nadia")?.ph).toBeUndefined();
   });
 
+  it("normalizes punctuation in names and rejects invalid browser cookies", () => {
+    const formEvent = {
+      eventId: event.eventId,
+      eventTime: event.eventTime,
+      pageUrl: event.pageUrl,
+      metaEventName: "Lead",
+      productCategory: "ring",
+      branchName: "Pusat",
+      attribution: event.attribution,
+    };
+    const data = (name: string, fbp: string) =>
+      formMetaPayload(
+        formEvent,
+        request,
+        { fbp },
+        null,
+        { firstNameField: "name" },
+        { name },
+      )?.data[0].user_data;
+    expect(data("Anne-Marie Putri", "broken")?.fn).toBe(
+      data("Annemarie", "broken")?.fn,
+    );
+    expect(data("Anne-Marie Putri", "broken")?.fn).toBeDefined();
+    expect(data("Anne-Marie Putri", "broken")?.fbp).toBeUndefined();
+    expect(data("O?Neil Putri", "fb.1.1700000000000.123")?.fn).toBe(
+      data("Oneil", "broken")?.fn,
+    );
+    expect(data("Nadia123", "broken")?.fn).toBeUndefined();
+  });
+
   it("logs only safe status for form matching diagnostics", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const fetchMock = vi
@@ -235,7 +265,7 @@ describe("Meta CAPI adapter", () => {
           attribution: event.attribution,
         },
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
         {
           pixelId: "123",
           capiAccessToken: "secret-token",
@@ -250,15 +280,82 @@ describe("Meta CAPI adapter", () => {
         expect.objectContaining({
           formId: "form-1",
           payloadPhone: "present",
-          payloadEmail: "missing_or_invalid",
+          payloadEmail: "invalid",
           payloadFbp: true,
+          fbpServerStatus: "valid",
+          fbpBrowserPresent: "unknown",
           payloadFbc: false,
           httpResult: "success",
         }),
       );
       expect(JSON.stringify(info.mock.calls)).not.toContain("08123456789");
       expect(JSON.stringify(info.mock.calls)).not.toContain("secret-token");
-      expect(JSON.stringify(info.mock.calls)).not.toContain("fb.1.test");
+      expect(JSON.stringify(info.mock.calls)).not.toContain(
+        "fb.1.1700000000000.123",
+      );
+    } finally {
+      info.mockRestore();
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("distinguishes missing and invalid matching data without logging the values", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      const formEvent = {
+        eventId: event.eventId,
+        eventTime: event.eventTime,
+        pageUrl: event.pageUrl,
+        metaEventName: "Lead",
+        productCategory: "ring",
+        branchName: "Pusat",
+        attribution: event.attribution,
+      };
+      const config = {
+        pixelId: "123",
+        capiAccessToken: "secret-token",
+        whatsappCtaMetaEvent: null,
+      };
+      await sendFormMetaCapi(
+        formEvent,
+        request,
+        { fbp: "bad-cookie" },
+        config,
+        { firstNameField: "name" },
+        { name: "Name123" },
+        { formId: "form-1", decryptionFailed: false, fbpBrowserPresent: true },
+      );
+      expect(info).toHaveBeenLastCalledWith(
+        "Meta CAPI form diagnostic",
+        expect.objectContaining({
+          payloadFirstName: "invalid",
+          fbpServerStatus: "invalid",
+          fbpBrowserPresent: true,
+          payloadFbp: false,
+        }),
+      );
+      await sendFormMetaCapi(
+        formEvent,
+        request,
+        {},
+        config,
+        { firstNameField: "name" },
+        { name: "" },
+        { formId: "form-1", decryptionFailed: false, fbpBrowserPresent: false },
+      );
+      expect(info).toHaveBeenLastCalledWith(
+        "Meta CAPI form diagnostic",
+        expect.objectContaining({
+          payloadFirstName: "missing",
+          fbpServerStatus: "missing",
+          fbpBrowserPresent: false,
+        }),
+      );
+      expect(JSON.stringify(info.mock.calls)).not.toContain("Name123");
+      expect(JSON.stringify(info.mock.calls)).not.toContain("bad-cookie");
     } finally {
       info.mockRestore();
       fetchMock.mockRestore();
@@ -287,7 +384,7 @@ describe("Meta CAPI adapter", () => {
         event,
         resolved,
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
         {
           pixelId: null,
           whatsappCtaMetaEvent: null,
@@ -316,7 +413,7 @@ describe("Meta CAPI adapter", () => {
         pageView,
         { product: null, branch: null, link: null, metaEventName: null },
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
         {
           pixelId: "123456",
           whatsappCtaMetaEvent: "Lead",
@@ -345,7 +442,7 @@ describe("Meta CAPI adapter", () => {
         event,
         resolved,
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
         {
           pixelId: "123456",
           whatsappCtaMetaEvent: "AddPaymentInfo",
@@ -374,7 +471,7 @@ describe("Meta CAPI adapter", () => {
         event,
         { ...resolved, metaEventName: "CTA_Konsultasi_Premium" },
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
         {
           pixelId: "123456",
           whatsappCtaMetaEvent: "Lead",
@@ -403,7 +500,7 @@ describe("Meta CAPI adapter", () => {
         event,
         resolved,
         request,
-        { fbp: "fb.1.test" },
+        { fbp: "fb.1.1700000000000.123" },
         {
           pixelId: "123456",
           whatsappCtaMetaEvent: "Contact",
@@ -426,7 +523,9 @@ describe("Meta CAPI adapter", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 200 }));
     try {
-      await sendMetaCapi(event, resolved, request, { fbp: "fb.1.test" });
+      await sendMetaCapi(event, resolved, request, {
+        fbp: "fb.1.1700000000000.123",
+      });
 
       expect(fetchMock.mock.calls[0]?.[0]).toBe(
         "https://graph.facebook.com/v26.0/123456/events",

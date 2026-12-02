@@ -49,7 +49,10 @@ function metaUserData(request: Request, cookieValues: MetaCookieValues) {
     ...(userAgent &&
       userAgent.length <= 512 && { client_user_agent: userAgent }),
     ...(cookieValues.fbp &&
-      cookieValues.fbp.length <= 200 && { fbp: cookieValues.fbp }),
+      cookieValues.fbp.length <= 200 &&
+      /^fb\.\d+\.\d{10,16}\.\d+$/.test(cookieValues.fbp) && {
+        fbp: cookieValues.fbp,
+      }),
     ...(cookieValues.fbc &&
       cookieValues.fbc.length <= 540 && { fbc: cookieValues.fbc }),
     ...(z.uuid().safeParse(cookieValues.externalId).success && {
@@ -164,13 +167,19 @@ function formMatchingData(
   if (phone.startsWith("00")) phone = phone.slice(2);
   else if (phone.startsWith("0")) phone = `62${phone.slice(1)}`;
   else if (!rawPhone.startsWith("+") && !phone.startsWith("62")) phone = "";
-  const firstName = read(matching?.firstNameField).split(/\s+/)[0] ?? "";
+  const firstName = (
+    read(matching?.firstNameField).split(/\s+/)[0] ?? ""
+  ).normalize("NFC");
+  const validFirstName =
+    /^\p{L}[\p{L}\p{M}]*(?:[-'?]\p{L}[\p{L}\p{M}]*)*$/u.test(firstName)
+      ? firstName.replace(/[-'?]/g, "")
+      : "";
   const hash = (value: string) =>
     createHash("sha256").update(value).digest("hex");
   return {
     ...(/^\S+@\S+\.\S+$/.test(email) && { em: hash(email) }),
     ...(/^[1-9][0-9]{6,14}$/.test(phone) && { ph: hash(phone) }),
-    ...(/^[\p{L}]+$/u.test(firstName) && { fn: hash(firstName) }),
+    ...(validFirstName && { fn: hash(validFirstName) }),
   };
 }
 
@@ -264,7 +273,11 @@ export async function sendFormMetaCapi(
     firstNameField?: string;
   },
   values?: Record<string, string | boolean>,
-  diagnostic?: { formId: string; decryptionFailed: boolean },
+  diagnostic?: {
+    formId: string;
+    decryptionFailed: boolean;
+    fbpBrowserPresent?: boolean;
+  },
 ) {
   const dataSourceId = config
     ? config.pixelId
@@ -303,7 +316,10 @@ export async function sendFormMetaCapi(
           ? "decrypt_failed"
           : value
             ? "present"
-            : "missing_or_invalid";
+            : typeof values?.[field] !== "string" ||
+                !(values[field] as string).trim()
+              ? "missing"
+              : "invalid";
     console.info("Meta CAPI form diagnostic", {
       formId: diagnostic.formId,
       eventId: event.eventId,
@@ -311,6 +327,12 @@ export async function sendFormMetaCapi(
       payloadEmail: matchingStatus(matching?.emailField, userData?.em),
       payloadPhone: matchingStatus(matching?.phoneField, userData?.ph),
       payloadFirstName: matchingStatus(matching?.firstNameField, userData?.fn),
+      fbpBrowserPresent: diagnostic.fbpBrowserPresent ?? "unknown",
+      fbpServerStatus: !cookieValues.fbp
+        ? "missing"
+        : userData?.fbp
+          ? "valid"
+          : "invalid",
       payloadFbp: Boolean(userData?.fbp),
       payloadFbc: Boolean(userData?.fbc),
     });
