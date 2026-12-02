@@ -39,6 +39,17 @@ describe("public tracking journey", () => {
     expect(response.cookies.get(externalIdCookieName)?.value).toBe(externalId);
   });
 
+  it("preserves the existing fbc for the same click ID", () => {
+    const existing = "fb.1.1700000000000.IwAR0valid_click_id";
+    const response = updatePublicJourney(
+      new NextRequest(
+        "https://link.kotagedejewellery.com/yogyakarta?fbclid=IwAR0valid_click_id",
+        { headers: { cookie: `_fbc=${existing}` } },
+      ),
+    );
+    expect(response.cookies.get("_fbc")).toBeUndefined();
+  });
+
   it("does not create fbc from a malformed click ID", () => {
     const response = updatePublicJourney(
       new NextRequest(

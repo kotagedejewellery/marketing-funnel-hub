@@ -200,13 +200,17 @@ export async function POST(
             block.isVisible,
         )
       : undefined;
-    if (!page || !form || form.type !== "form" || !form.startMetaEventName)
+    if (!page || !form || form.type !== "form" || !form.startMetaEventName) {
+      logFormDeliveryFailure(params.data.formId, "published_form_unavailable");
       return Response.json({ ok: true });
+    }
     if (
       input.data.eventName !== form.startMetaEventName ||
       input.data.assignmentId !== form.assignmentId
-    )
+    ) {
+      logFormDeliveryFailure(form.id, "published_form_mismatch");
       return Response.json({ ok: true });
+    }
     const [assignment] = await db
       .select({ category: products.slug })
       .from(productBranches)
@@ -226,6 +230,9 @@ export async function POST(
       cookieStore.get(attributionCookieName)?.value,
       cookieStore.get(externalIdCookieName)?.value,
     );
+    if (!assignment) logFormDeliveryFailure(form.id, "assignment_unavailable");
+    else if (!tracking)
+      logFormDeliveryFailure(form.id, "tracking_context_missing");
     if (
       assignment &&
       tracking &&
@@ -237,8 +244,10 @@ export async function POST(
           form.id,
           form.metaConfig,
         );
-        if (input.data.pixelId !== config.pixelId)
+        if (input.data.pixelId !== config.pixelId) {
+          logFormDeliveryFailure(form.id, "pixel_mismatch");
           return Response.json({ ok: true });
+        }
         const delivery = await sendFormMetaCapi(
           {
             eventId: input.data.eventId,
@@ -303,11 +312,13 @@ export async function POST(
     !submission ||
     !metaTracking ||
     metaTracking.eventId !== input.data.eventId
-  )
+  ) {
+    logFormDeliveryFailure(params.data.formId, "snapshot_or_token_mismatch");
     return Response.json(
       { ok: true },
       { headers: { "Cache-Control": "no-store" } },
     );
+  }
 
   const cookieStore = await cookies();
   const tracking = getTrackingContext(
@@ -315,11 +326,13 @@ export async function POST(
     cookieStore.get(attributionCookieName)?.value,
     cookieStore.get(externalIdCookieName)?.value,
   );
-  if (!tracking)
+  if (!tracking) {
+    logFormDeliveryFailure(params.data.formId, "tracking_context_missing");
     return Response.json(
       { ok: true },
       { headers: { "Cache-Control": "no-store" } },
     );
+  }
 
   if (serverEnv.NEXT_PUBLIC_APP_ENV === "production") {
     try {
@@ -334,9 +347,12 @@ export async function POST(
       if (
         input.data.pixelId !== undefined &&
         input.data.pixelId !== metaConfig.pixelId
-      )
+      ) {
+        logFormDeliveryFailure(params.data.formId, "pixel_mismatch");
         return Response.json({ ok: true });
+      }
       let matchingValues: Record<string, string | boolean> | undefined;
+      let decryptionFailed = false;
       if (
         snapshot.success &&
         snapshot.data.metaMatching &&
@@ -345,6 +361,7 @@ export async function POST(
         try {
           matchingValues = decryptFormValues(submission.valuesEncrypted);
         } catch {
+          decryptionFailed = true;
           /* The form event remains best-effort. */
         }
       }
@@ -372,6 +389,7 @@ export async function POST(
         metaConfig,
         snapshot.success ? snapshot.data.metaMatching : undefined,
         matchingValues,
+        { formId: params.data.formId, decryptionFailed },
       );
       if (metaConfig.pixelId)
         logFormDeliveryFailure(params.data.formId, delivery);

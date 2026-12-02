@@ -218,6 +218,53 @@ describe("Meta CAPI adapter", () => {
     expect(payload("catatan 08123456789", "Nadia")?.ph).toBeUndefined();
   });
 
+  it("logs only safe status for form matching diagnostics", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      await sendFormMetaCapi(
+        {
+          eventId: event.eventId,
+          eventTime: event.eventTime,
+          pageUrl: event.pageUrl,
+          metaEventName: "Lead",
+          productCategory: "ring",
+          branchName: "Pusat",
+          attribution: event.attribution,
+        },
+        request,
+        { fbp: "fb.1.test" },
+        {
+          pixelId: "123",
+          capiAccessToken: "secret-token",
+          whatsappCtaMetaEvent: null,
+        },
+        { phoneField: "phone", emailField: "email" },
+        { phone: "08123456789", email: "invalid" },
+        { formId: "form-1", decryptionFailed: false },
+      );
+      expect(info).toHaveBeenCalledWith(
+        "Meta CAPI form diagnostic",
+        expect.objectContaining({
+          formId: "form-1",
+          payloadPhone: "present",
+          payloadEmail: "missing_or_invalid",
+          payloadFbp: true,
+          payloadFbc: false,
+          httpResult: "success",
+        }),
+      );
+      expect(JSON.stringify(info.mock.calls)).not.toContain("08123456789");
+      expect(JSON.stringify(info.mock.calls)).not.toContain("secret-token");
+      expect(JSON.stringify(info.mock.calls)).not.toContain("fb.1.test");
+    } finally {
+      info.mockRestore();
+      fetchMock.mockRestore();
+    }
+  });
+
   it("does not send when there is no approved matching data", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

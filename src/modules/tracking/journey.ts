@@ -181,7 +181,16 @@ export function updatePublicJourney(request: NextRequest) {
   else if (signed) response.cookies.delete(attributionCookieName);
 
   const fbclid = request.nextUrl.searchParams.get("fbclid")?.trim();
-  if (fbclid && /^[A-Za-z0-9_-]{1,512}$/.test(fbclid)) {
+  const existingFbc = request.cookies.get("_fbc")?.value;
+  if (
+    fbclid &&
+    /^[A-Za-z0-9_-]{1,512}$/.test(fbclid) &&
+    !(
+      existingFbc &&
+      /^fb\.\d+\.\d+\.[A-Za-z0-9_-]+$/.test(existingFbc) &&
+      existingFbc.endsWith(`.${fbclid}`)
+    )
+  ) {
     response.cookies.set("_fbc", `fb.1.${Date.now()}.${fbclid}`, {
       httpOnly: false,
       secure: serverEnv.NEXT_PUBLIC_APP_ENV === "production",

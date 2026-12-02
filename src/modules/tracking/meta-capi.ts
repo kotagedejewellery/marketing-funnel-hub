@@ -264,6 +264,7 @@ export async function sendFormMetaCapi(
     firstNameField?: string;
   },
   values?: Record<string, string | boolean>,
+  diagnostic?: { formId: string; decryptionFailed: boolean },
 ) {
   const dataSourceId = config
     ? config.pixelId
@@ -271,7 +272,6 @@ export async function sendFormMetaCapi(
   const accessToken = config
     ? config.capiAccessToken
     : serverEnv.META_CAPI_ACCESS_TOKEN;
-  if (!dataSourceId || !accessToken) return "not_configured" as const;
   const payload = formMetaPayload(
     event,
     request,
@@ -280,6 +280,40 @@ export async function sendFormMetaCapi(
     matching,
     values,
   );
-  if (!payload) return "missing_context" as const;
-  return deliverMetaPayload(payload, dataSourceId, accessToken, event.eventId);
+  const result =
+    !dataSourceId || !accessToken
+      ? ("not_configured" as const)
+      : !payload
+        ? ("missing_context" as const)
+        : await deliverMetaPayload(
+            payload,
+            dataSourceId,
+            accessToken,
+            event.eventId,
+          );
+  if (diagnostic) {
+    const userData = payload?.data[0].user_data;
+    const matchingStatus = (
+      field: string | undefined,
+      value: string | undefined,
+    ) =>
+      !field
+        ? "not_configured"
+        : diagnostic.decryptionFailed
+          ? "decrypt_failed"
+          : value
+            ? "present"
+            : "missing_or_invalid";
+    console.info("Meta CAPI form diagnostic", {
+      formId: diagnostic.formId,
+      eventId: event.eventId,
+      httpResult: result === "delivered" ? "success" : result,
+      payloadEmail: matchingStatus(matching?.emailField, userData?.em),
+      payloadPhone: matchingStatus(matching?.phoneField, userData?.ph),
+      payloadFirstName: matchingStatus(matching?.firstNameField, userData?.fn),
+      payloadFbp: Boolean(userData?.fbp),
+      payloadFbc: Boolean(userData?.fbc),
+    });
+  }
+  return result;
 }

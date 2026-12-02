@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
   branchConfig: vi.fn(),
   decrypt: vi.fn(),
+  tracking: vi.fn(() => ({ attribution: {} })),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/client", () => ({ getDatabase: mocks.db }));
@@ -28,7 +29,7 @@ vi.mock("@/modules/tracking/journey", () => ({
   attributionCookieName: "a",
   externalIdCookieName: "e",
   sessionCookieName: "s",
-  getTrackingContext: () => ({ attribution: {} }),
+  getTrackingContext: mocks.tracking,
 }));
 vi.mock("@/modules/form-submissions/crypto", () => ({
   hashFormContinuationToken: () => "hash",
@@ -67,6 +68,7 @@ describe("Form tracking route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.cookies.mockResolvedValue({ get: () => undefined });
+    mocks.tracking.mockReturnValue({ attribution: {} });
     mocks.config.mockResolvedValue({
       pixelId: "123456",
       capiAccessToken: "token",
@@ -115,6 +117,7 @@ describe("Form tracking route", () => {
       expect.anything(),
       { phoneField: "phone" },
       { phone: "08123456789" },
+      { formId, decryptionFailed: false },
     );
     expect(JSON.stringify(await response.json())).not.toContain("08123456789");
   });
@@ -156,6 +159,61 @@ describe("Form tracking route", () => {
         category: "authorization",
       });
       expect(JSON.stringify(log.mock.calls)).not.toContain("token");
+    } finally {
+      log.mockRestore();
+    }
+  });
+  it("records a safe category when the snapshot or token does not match", async () => {
+    mocks.db.mockReturnValue(database([[]]));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await POST(
+        request(JSON.stringify({ eventId, trackingToken: "a".repeat(43) })),
+        context,
+      );
+      expect(response.status).toBe(200);
+      expect(log).toHaveBeenCalledWith("Meta CAPI form delivery failed", {
+        formId,
+        provider: "meta_capi",
+        category: "snapshot_or_token_mismatch",
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toContain("a".repeat(43));
+    } finally {
+      log.mockRestore();
+    }
+  });
+  it("records a missing tracking context without sending data", async () => {
+    mocks.db.mockReturnValue(
+      database([
+        [
+          {
+            branchId,
+            formSchema: {
+              metaTracking: {
+                eventId,
+                eventName: "Lead",
+                productCategory: "cincin",
+                branchName: "Pusat",
+              },
+            },
+          },
+        ],
+      ]),
+    );
+    mocks.tracking.mockReturnValueOnce(null as never);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await POST(
+        request(JSON.stringify({ eventId, trackingToken: "a".repeat(43) })),
+        context,
+      );
+      expect(response.status).toBe(200);
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("Meta CAPI form delivery failed", {
+        formId,
+        provider: "meta_capi",
+        category: "tracking_context_missing",
+      });
     } finally {
       log.mockRestore();
     }
@@ -202,6 +260,7 @@ describe("Form tracking route", () => {
       expect.anything(),
       undefined,
       undefined,
+      { formId, decryptionFailed: false },
     );
   });
   it("does not send CAPI if the browser Pixel differs from the saved configuration", async () => {
@@ -222,17 +281,27 @@ describe("Form tracking route", () => {
         ],
       ]),
     );
-    await POST(
-      request(
-        JSON.stringify({
-          eventId,
-          trackingToken: "a".repeat(43),
-          pixelId: "999999",
-        }),
-      ),
-      context,
-    );
-    expect(mocks.send).not.toHaveBeenCalled();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await POST(
+        request(
+          JSON.stringify({
+            eventId,
+            trackingToken: "a".repeat(43),
+            pixelId: "999999",
+          }),
+        ),
+        context,
+      );
+      expect(mocks.send).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("Meta CAPI form delivery failed", {
+        formId,
+        provider: "meta_capi",
+        category: "pixel_mismatch",
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
   it("continues sending CAPI for a valid pre-deployment browser request", async () => {
     mocks.db.mockReturnValue(
@@ -263,6 +332,7 @@ describe("Form tracking route", () => {
       expect.objectContaining({ pixelId: "123456" }),
       undefined,
       undefined,
+      { formId, decryptionFailed: false },
     );
   });
   it("ignores a start event from an outdated published Form", async () => {

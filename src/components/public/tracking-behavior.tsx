@@ -341,7 +341,11 @@ export function TrackingBehavior({
           : detail.metaConfig?.mode === "custom"
             ? (detail.metaConfig.pixelId ?? null)
             : metaTracking.pixelId;
-      if (activateProviders(formPixelId, context.metaExternalId)) {
+      const formPixelActive = activateProviders(
+        formPixelId,
+        context.metaExternalId,
+      );
+      if (formPixelActive) {
         try {
           const browser = window as ProviderWindow;
           browser.fbq!(
@@ -364,28 +368,58 @@ export function TrackingBehavior({
           // Provider failure must not change form success or WhatsApp navigation.
         }
       }
-      try {
-        void fetch(
-          `/api/form-followups/${detail.branchSlug}/${detail.formId}/tracking`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "same-origin",
-            body: JSON.stringify({
-              eventId: detail.eventId,
-              trackingToken: detail.trackingToken,
-              stage: detail.stage,
-              pagePath: window.location.pathname,
-              eventName: detail.eventName,
-              pixelId: formPixelId,
-              assignmentId: detail.assignmentId,
-            }),
-            keepalive: true,
-          },
-        ).catch(() => {});
-      } catch {
-        // Provider failure must not change form success or WhatsApp navigation.
-      }
+      const pagePath = window.location.pathname;
+      const sendFormCapi = () => {
+        try {
+          void fetch(
+            `/api/form-followups/${detail.branchSlug}/${detail.formId}/tracking`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({
+                eventId: detail.eventId,
+                trackingToken: detail.trackingToken,
+                stage: detail.stage,
+                pagePath,
+                eventName: detail.eventName,
+                pixelId: formPixelId,
+                assignmentId: detail.assignmentId,
+              }),
+              keepalive: true,
+            },
+          ).catch(() => {});
+        } catch {
+          // Provider failure must not change form success or WhatsApp navigation.
+        }
+      };
+      if (
+        formPixelActive &&
+        !hasCookie("_fbp") &&
+        detail.stage !== "whatsapp"
+      ) {
+        let sent = false;
+        let timer = 0;
+        const flush = () => {
+          if (sent) return;
+          sent = true;
+          window.clearTimeout(timer);
+          window.removeEventListener("pagehide", flush);
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          sendFormCapi();
+        };
+        let attempts = 10;
+        const wait = () => {
+          if (hasCookie("_fbp") || attempts-- <= 0) return flush();
+          timer = window.setTimeout(wait, 50);
+        };
+        const onVisibilityChange = () => {
+          if (document.visibilityState === "hidden") flush();
+        };
+        window.addEventListener("pagehide", flush, { once: true });
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        wait();
+      } else sendFormCapi();
     }
 
     pageView();

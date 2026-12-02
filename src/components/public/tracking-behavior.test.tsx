@@ -81,6 +81,105 @@ describe("TrackingBehavior", () => {
     );
     pixel.mockReset();
   });
+  it("waits briefly for fbp for Form events and flushes on pagehide", () => {
+    vi.useFakeTimers();
+    document.cookie = "_fbp=; max-age=0; path=/";
+    render(
+      <main id="main-content">
+        <TrackingBehavior
+          context={{
+            anonymousSessionId: "3e29fb31-6d56-44b5-ad41-a8e97ac7281a",
+            metaExternalId: null,
+            attribution: {
+              source: null,
+              campaign: null,
+              utmSource: null,
+              utmMedium: null,
+              utmCampaign: null,
+              utmContent: null,
+              utmTerm: null,
+            },
+          }}
+          products={[
+            {
+              id: "product-1",
+              slug: "cincin",
+              branches: [
+                { id: "branch-1", name: "Pusat", metaEventName: null },
+              ],
+            },
+          ]}
+          links={[]}
+          branch={{ id: "branch-1", name: "Pusat" }}
+          metaTracking={{ pixelId: "123456", whatsappCtaMetaEvent: "Contact" }}
+        />
+      </main>,
+    );
+    window.dispatchEvent(
+      new CustomEvent("kgj:form-submitted", {
+        detail: {
+          eventId,
+          eventName: "Lead",
+          trackingToken: "tracking-token",
+          formId: "form-1",
+          branchSlug: "pusat",
+          assignmentId: "branch-1",
+          productId: "product-1",
+        },
+      }),
+    );
+    const trackingCalls = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => String(url).includes("/tracking"));
+    expect(trackingCalls()).toHaveLength(0);
+    const initialPath = window.location.pathname;
+    window.history.pushState({}, "", "/other-page");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(trackingCalls()).toHaveLength(1);
+    expect(JSON.parse(String(trackingCalls()[0][1]?.body)).pagePath).toBe(
+      initialPath,
+    );
+    window.history.replaceState({}, "", initialPath);
+    vi.advanceTimersByTime(600);
+    expect(trackingCalls()).toHaveLength(1);
+    const send = (stage?: "whatsapp") =>
+      window.dispatchEvent(
+        new CustomEvent("kgj:form-submitted", {
+          detail: {
+            eventId,
+            eventName: "Lead",
+            trackingToken: "tracking-token",
+            formId: "form-1",
+            branchSlug: "pusat",
+            assignmentId: "branch-1",
+            productId: "product-1",
+            stage,
+          },
+        }),
+      );
+    send();
+    document.cookie = "_fbp=fb.1.new; path=/";
+    vi.advanceTimersByTime(50);
+    expect(trackingCalls()).toHaveLength(2);
+    document.cookie = "_fbp=; max-age=0; path=/";
+    send();
+    vi.advanceTimersByTime(500);
+    expect(trackingCalls()).toHaveLength(3);
+    send("whatsapp");
+    expect(trackingCalls()).toHaveLength(4);
+    send();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(trackingCalls()).toHaveLength(5);
+    vi.advanceTimersByTime(500);
+    expect(trackingCalls()).toHaveLength(5);
+    visibility.mockRestore();
+    vi.useRealTimers();
+  });
+
   it("always sends PageView when a Link Bio opens", () => {
     render(
       <main id="main-content">
