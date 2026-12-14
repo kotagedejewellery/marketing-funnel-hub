@@ -1,6 +1,8 @@
 import * as z from "zod";
 
-const visibilityOverrideSchema = z.enum(["inherit", "show", "hide"]);
+const visibilitySchema = z
+  .enum(["show", "hide"])
+  .transform((value) => value === "show");
 
 export const branchSectionKeys = [
   "profile_logo",
@@ -40,46 +42,38 @@ export function sectionSupportsPublicTitle(sectionKey: string) {
   ].includes(sectionKey);
 }
 
-export const branchPageSchema = z.object({
-  branchId: z.uuid(),
-  profileName: z
-    .string()
-    .trim()
-    .max(160)
-    .transform((value) => value || null),
-  headline: z
-    .string()
-    .trim()
-    .max(160)
-    .transform((value) => value || null),
-  introduction: z
-    .string()
-    .trim()
-    .max(1000)
-    .transform((value) => value || null),
-  profileNameVisibility: visibilityOverrideSchema,
-  headlineVisibility: visibilityOverrideSchema,
-  introductionVisibility: visibilityOverrideSchema,
-  sections: z
-    .array(
-      z.object({
-        sectionKey: z.enum(branchSectionKeys),
-        publicTitle: z
-          .string()
-          .trim()
-          .max(160)
-          .transform((value) => value || null),
-        sortOrder: z
-          .string()
-          .regex(/^\d+$/)
-          .transform(Number)
-          .refine(
-            (value) => Number.isSafeInteger(value) && value <= 2147483647,
-          ),
-        isActive: z.boolean(),
-        spacingAfter: z.enum(["compact", "normal", "relaxed"]),
-        showDivider: z.boolean(),
-      }),
-    )
-    .length(branchSectionKeys.length),
-});
+export const branchPageSchema = z
+  .object({
+    branchId: z.uuid(),
+    profileName: z
+      .string()
+      .trim()
+      .max(160)
+      .transform((value) => value || null),
+    headline: z
+      .string()
+      .trim()
+      .max(160)
+      .transform((value) => value || null),
+    introduction: z
+      .string()
+      .trim()
+      .max(1000)
+      .transform((value) => value || null),
+    profileNameVisibility: visibilitySchema,
+    headlineVisibility: visibilitySchema,
+    introductionVisibility: visibilitySchema,
+  })
+  .transform(
+    ({
+      profileNameVisibility,
+      headlineVisibility,
+      introductionVisibility,
+      ...profile
+    }) => ({
+      ...profile,
+      showProfileName: profileNameVisibility,
+      showHeadline: headlineVisibility,
+      showIntroduction: introductionVisibility,
+    }),
+  );

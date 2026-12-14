@@ -23,9 +23,9 @@ export default async function SettingsPage() {
         Standar &amp; Template KGJ
       </h1>
       <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">
-        Nilai pusat yang dipakai cabang sampai cabang tersebut membuat
-        pengaturan khusus. Perubahan di sini tidak menimpa konten cabang yang
-        sudah dikustomisasi.
+        Template untuk halaman cabang baru. Saat cabang dibuat, nilai di sini
+        disalin ke halamannya; perubahan di sini tidak mengubah halaman yang
+        sudah ada.
       </p>
       <div className="mt-8 grid gap-4 xl:grid-cols-2">
         <section

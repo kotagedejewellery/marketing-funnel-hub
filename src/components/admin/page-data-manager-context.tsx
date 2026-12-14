@@ -4,7 +4,6 @@ import { createContext, useContext, type ReactNode } from "react";
 
 export type PageDataToolKey =
   | "identity"
-  | "sections"
   | "campaigns"
   | "gallery"
   | "cta"

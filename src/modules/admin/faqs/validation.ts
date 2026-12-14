@@ -14,5 +14,3 @@ export const faqSchema = z.object({
     .refine((value) => Number.isSafeInteger(value) && value <= 2147483647),
   isActive: z.boolean(),
 });
-
-export const branchFaqSchema = z.object({ branchId: z.uuid() });

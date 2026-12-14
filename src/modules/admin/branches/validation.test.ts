@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { branchPageSchema, branchSectionKeys } from "./page-validation";
+import { branchPageSchema } from "./page-validation";
 import { branchSchema } from "./validation";
 
 describe("branch input", () => {
@@ -27,37 +27,31 @@ describe("branch input", () => {
     );
   });
 
-  it("allows an empty public title and includes the pinned profile logo section", () => {
-    const result = branchPageSchema.safeParse({
+  it("saves a branch profile that shows or hides each item, without a template option", () => {
+    const input = {
       branchId: "00000000-0000-4000-8000-000000000001",
       profileName: "",
       headline: "",
       introduction: "",
-      profileNameVisibility: "inherit",
+      profileNameVisibility: "show",
       headlineVisibility: "show",
       introductionVisibility: "hide",
-      sections: branchSectionKeys.map((sectionKey, index) => ({
-        sectionKey,
-        publicTitle: "",
-        sortOrder: String(index * 10),
-        isActive: true,
-        spacingAfter: "normal",
-        showDivider: false,
-      })),
-    });
+    };
+    const result = branchPageSchema.safeParse(input);
 
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.sections[0]).toMatchObject({
-        sectionKey: "profile_logo",
-        publicTitle: null,
-      });
-      expect(result.data).toMatchObject({
-        profileName: null,
-        profileNameVisibility: "inherit",
-        headlineVisibility: "show",
-        introductionVisibility: "hide",
-      });
-    }
+    expect(result.data).toEqual({
+      branchId: input.branchId,
+      profileName: null,
+      headline: null,
+      introduction: null,
+      showProfileName: true,
+      showHeadline: true,
+      showIntroduction: false,
+    });
+    expect(
+      branchPageSchema.safeParse({ ...input, profileNameVisibility: "inherit" })
+        .success,
+    ).toBe(false);
   });
 });

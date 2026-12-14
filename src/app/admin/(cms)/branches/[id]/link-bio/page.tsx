@@ -40,14 +40,12 @@ export default async function BranchLinkBioPage({
   const {
     branch,
     sections,
-    inheritsSections,
     campaigns,
     gallery,
     reviewSource,
     reviews,
     links,
     faqs,
-    inheritsFaqs,
     products,
     builderLayout,
     metaTracking,
@@ -105,9 +103,7 @@ export default async function BranchLinkBioPage({
         initialSelectedBlockId={initialSelectedBlockId}
         initialConfigurationOpen={initialConfigurationOpen}
         initialRevision={builderLayout.revision}
-        publishedBlocks={builderLayout.publishedBlocks}
-        isPublished={builderLayout.isPublished}
-        publishedAt={builderLayout.publishedAt}
+        hasUnpublishedDraft={builderLayout.hasUnpublishedDraft}
         privacyUrl={builderLayout.privacyUrl}
         googleSheetsServiceAccountEmail={
           serverEnv.GOOGLE_SHEETS_SERVICE_ACCOUNT_EMAIL ?? null
@@ -147,9 +143,7 @@ export default async function BranchLinkBioPage({
               : null,
             reviews,
             faqs,
-            inheritsFaqs,
             activeLinkCount: activeLinks.length,
-            activeSectionCount: sections.filter((item) => item.isActive).length,
           }),
         }}
         dataTools={{
@@ -163,12 +157,7 @@ export default async function BranchLinkBioPage({
               {" "}
               <div className="space-y-6">
                 {" "}
-                <BranchPageForm
-                  branch={branch}
-                  sections={sections}
-                  inheritsSections={inheritsSections}
-                  mode="identity"
-                />{" "}
+                <BranchPageForm branch={branch} />{" "}
                 <MediaUploadField
                   entityType="branch"
                   entityId={branch.id}
@@ -176,23 +165,6 @@ export default async function BranchLinkBioPage({
                   previewUrl={assetUrl(branch.logoPath)}
                 />{" "}
               </div>{" "}
-            </FormDialog>
-          ),
-          sections: (
-            <FormDialog
-              title={`Tampilan & susunan ${branch.name}`}
-              triggerLabel="Atur tampilan & susunan halaman"
-              refreshBuilderData
-              dataTool="sections"
-            >
-              {" "}
-              <BranchPageForm
-                branch={branch}
-                sections={sections}
-                inheritsSections={inheritsSections}
-                hasCustomLayout
-                mode="sections"
-              />{" "}
             </FormDialog>
           ),
           campaigns: (
@@ -269,11 +241,7 @@ export default async function BranchLinkBioPage({
               dataTool="faq"
             >
               {" "}
-              <FaqManager
-                faqs={faqs}
-                branchId={branch.id}
-                inherits={inheritsFaqs}
-              />{" "}
+              <FaqManager faqs={faqs} branchId={branch.id} />{" "}
             </FormDialog>
           ),
           links: (

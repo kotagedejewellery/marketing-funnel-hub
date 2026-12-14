@@ -1,6 +1,6 @@
 import "server-only";
 
-import { asc, eq, isNull, max, sql } from "drizzle-orm";
+import { asc, eq, max, sql } from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
 import {
@@ -68,16 +68,11 @@ export async function createInitialPageBlocks(
     .limit(1);
   if (existingBlock) return false;
 
-  const scopedSections = await tx
-    .select({ sectionKey: contentSections.sectionKey })
-    .from(contentSections)
-    .where(eq(contentSections.branchId, branchId))
-    .orderBy(asc(contentSections.sortOrder), asc(contentSections.id));
-  const [globalSections, assignments, branchLinks] = await Promise.all([
+  const [sections, assignments, branchLinks] = await Promise.all([
     tx
       .select({ sectionKey: contentSections.sectionKey })
       .from(contentSections)
-      .where(isNull(contentSections.branchId))
+      .where(eq(contentSections.branchId, branchId))
       .orderBy(asc(contentSections.sortOrder), asc(contentSections.id)),
     tx
       .select({ id: productBranches.id })
@@ -90,7 +85,6 @@ export async function createInitialPageBlocks(
       .where(eq(links.branchId, branchId))
       .orderBy(asc(links.sortOrder), asc(links.id)),
   ]);
-  const sections = scopedSections.length ? scopedSections : globalSections;
   if (sections.length === 0) return false;
 
   const blocks: (

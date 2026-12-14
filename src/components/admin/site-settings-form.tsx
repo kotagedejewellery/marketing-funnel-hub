@@ -39,8 +39,8 @@ export function SiteSettingsForm({
   return (
     <form action={action} className="space-y-6">
       <p className="text-sm leading-6 text-muted-foreground">
-        Nilai ini menjadi standar KGJ bagi cabang yang belum membuat pengaturan
-        khusus.
+        Nilai ini disalin ke halaman cabang baru. Halaman yang sudah ada tidak
+        berubah.
       </p>
       <div className="mt-7 grid gap-6 lg:grid-cols-2">
         <div>
@@ -153,7 +153,8 @@ export function SiteSettingsForm({
       <div className="mt-8 border-t border-border pt-8">
         <h3 className="font-serif text-2xl">Standar WhatsApp</h3>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Digunakan ketika produk atau cabang belum memiliki pengaturan khusus.
+          Disalin ke cabang baru dan ke tombol WhatsApp baru. Tombol yang sudah
+          ada tidak berubah.
         </p>
       </div>
       <div className="mt-6 space-y-6">

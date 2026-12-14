@@ -277,7 +277,7 @@ export function FormResponseTable({
         result.code === "identity_not_configured"
       ) {
         setIdentityMessage(
-          "Atur Nama pengisi dan Kontak pengisi pada Builder, lalu terbitkan Form terlebih dahulu.",
+          "Atur Nama pengisi dan Kontak pengisi pada konfigurasi Form di Builder terlebih dahulu.",
         );
         return;
       }
@@ -359,7 +359,7 @@ export function FormResponseTable({
             Nama customer belum tampil di daftar.
           </strong>{" "}
           Gunakan aksi identitas Form pada respons terkait. Setelah pengaturan
-          diterbitkan, tampilkan pengisi untuk respons lama bila diperlukan.
+          tersimpan, tampilkan pengisi untuk respons lama bila diperlukan.
         </p>
       )}
       {identityMessage && (

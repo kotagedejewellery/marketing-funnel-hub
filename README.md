@@ -48,17 +48,17 @@ docker compose -f compose.local.yml stop
 
 ## Perintah penting
 
-| Perintah | Kegunaan |
-| --- | --- |
-| `pnpm typecheck` | Validasi TypeScript |
-| `pnpm test` | Unit dan component tests |
-| `pnpm test:integration` | Uji PostgreSQL lokal yang sudah dimigrasikan |
-| `pnpm test:e2e` | Smoke test browser terhadap database lokal |
-| `pnpm quality:check` | Gate CI: format, lint, typecheck, test, dan build |
-| `pnpm db:generate` | Alias untuk membuat migrasi standalone yang ditinjau |
-| `pnpm db:generate:standalone` | Buat migrasi Drizzle PostgreSQL untuk ditinjau |
-| `pnpm db:migrate:local` | Terapkan migrasi ke PostgreSQL lokal saja |
-| `pnpm db:migrate:live` | Terapkan migrasi live yang sudah disetujui secara eksplisit |
+| Perintah                      | Kegunaan                                                    |
+| ----------------------------- | ----------------------------------------------------------- |
+| `pnpm typecheck`              | Validasi TypeScript                                         |
+| `pnpm test`                   | Unit dan component tests                                    |
+| `pnpm test:integration`       | Uji PostgreSQL lokal yang sudah dimigrasikan                |
+| `pnpm test:e2e`               | Smoke test browser terhadap database lokal                  |
+| `pnpm quality:check`          | Gate CI: format, lint, typecheck, test, dan build           |
+| `pnpm db:generate`            | Alias untuk membuat migrasi standalone yang ditinjau        |
+| `pnpm db:generate:standalone` | Buat migrasi Drizzle PostgreSQL untuk ditinjau              |
+| `pnpm db:migrate:local`       | Terapkan migrasi ke PostgreSQL lokal saja                   |
+| `pnpm db:migrate:live`        | Terapkan migrasi live yang sudah disetujui secara eksplisit |
 
 Install Chromium sekali sebelum E2E:
 
@@ -138,7 +138,7 @@ APP_IMAGE=manual-migration-only \
 ```
 
 Untuk membuat technical admin pertama setelah impor, isi juga
-`BOOTSTRAP_ADMIN_EMAIL` dan `BOOTSTRAP_ADMIN_PASSWORD` (12â€“128 karakter) di
+`BOOTSTRAP_ADMIN_EMAIL` dan `BOOTSTRAP_ADMIN_PASSWORD` (12–128 karakter) di
 `.env.migration`, lalu jalankan:
 
 ```bash

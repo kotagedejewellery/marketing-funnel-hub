@@ -1,6 +1,6 @@
 import "server-only";
 
-import { asc, desc, eq, isNull } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
 import { serverEnv } from "@/lib/env/server";
@@ -55,18 +55,11 @@ function isBranchSectionKey(
 export async function getBranchPageSettings(id: string) {
   const branch = await getBranch(id);
   const db = getDatabase();
-  const scoped = await db
+  const sections = await db
     .select()
     .from(contentSections)
     .where(eq(contentSections.branchId, branch.id))
     .orderBy(asc(contentSections.sortOrder), asc(contentSections.id));
-  const sections = scoped.length
-    ? scoped
-    : await db
-        .select()
-        .from(contentSections)
-        .where(isNull(contentSections.branchId))
-        .orderBy(asc(contentSections.sortOrder), asc(contentSections.id));
   const [
     branchCampaigns,
     branchLinks,
@@ -172,13 +165,6 @@ export async function getBranchPageSettings(id: string) {
   const assignmentByProductId = new Map(
     assignmentRows.map((row) => [row.productId, row]),
   );
-  const inheritedFaqs = branchFaqs.length
-    ? []
-    : await db
-        .select()
-        .from(faqs)
-        .where(isNull(faqs.branchId))
-        .orderBy(asc(faqs.sortOrder), asc(faqs.id));
   const metaTrackingMode: "inherit" | "custom" | "disabled" =
     metaTrackingRows[0]?.mode === "custom"
       ? "custom"
@@ -313,14 +299,12 @@ export async function getBranchPageSettings(id: string) {
   return {
     branch,
     sections: sections.map(withSectionLabel),
-    inheritsSections: scoped.length === 0,
     campaigns: branchCampaigns,
     links: branchLinks,
     gallery: branchGallery,
     reviewSource: reviewSourceRows[0] ?? null,
     reviews: branchReviews,
-    faqs: branchFaqs.length ? branchFaqs : inheritedFaqs,
-    inheritsFaqs: branchFaqs.length === 0,
+    faqs: branchFaqs,
     products: branchProducts,
     layoutBlocks,
     builderLayout: {
@@ -328,6 +312,12 @@ export async function getBranchPageSettings(id: string) {
       publishedBlocks,
       initialBlocks,
       isPublished: builderLayouts[0]?.isPublished ?? false,
+      // A draft saved under the old draft/publish model that never went live.
+      // Marketing chooses once whether to publish it or keep the public page.
+      hasUnpublishedDraft:
+        draftBlocks.length > 0 &&
+        (!builderLayouts[0]?.isPublished ||
+          JSON.stringify(draftBlocks) !== JSON.stringify(publishedBlocks)),
       revision: builderLayouts[0]?.revision ?? null,
       publishedAt: builderLayouts[0]?.publishedAt?.toISOString() ?? null,
       privacyUrl: siteSettingsRows[0]?.privacyUrl ?? null,

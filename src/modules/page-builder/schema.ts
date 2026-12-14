@@ -402,14 +402,15 @@ export const pageBuilderPublishBlocksSchema =
         context.addIssue({
           code: "custom",
           path: [index, "path"],
-          message: "Unggah gambar sebelum menerbitkan.",
+          message: "Unggah gambar agar blok tampil di halaman publik.",
         });
       }
       if (block.type === "image" && !block.alt) {
         context.addIssue({
           code: "custom",
           path: [index, "alt"],
-          message: "Isi teks alternatif gambar sebelum menerbitkan.",
+          message:
+            "Isi teks alternatif gambar agar blok tampil di halaman publik.",
         });
       }
       if (
@@ -424,7 +425,7 @@ export const pageBuilderPublishBlocksSchema =
             code: "custom",
             path: [index, "googleSheets"],
             message:
-              "Lengkapi URL, tab, dan kolom Google Sheets sebelum menerbitkan.",
+              "Lengkapi URL, tab, dan kolom Google Sheets agar Form tampil di halaman publik.",
           });
           return;
         }
@@ -451,7 +452,8 @@ export const pageBuilderPublishBlocksSchema =
           context.addIssue({
             code: "custom",
             path: [index, "googleSheets"],
-            message: "Siapkan kolom Form di Google Sheets sebelum menerbitkan.",
+            message:
+              "Siapkan kolom Form di Google Sheets agar Form tampil di halaman publik.",
           });
         }
         if (
@@ -480,6 +482,28 @@ export type PageBuilderBlockInput = PageBuilderBlock extends infer T
     ? Omit<T, "id">
     : never
   : never;
+
+// Every change is saved and live at once, so a block that is not complete
+// yet (for example an image without alt text) is kept in the saved layout but
+// left out of the public page. Returns null when nothing valid is saved.
+export function completePageBuilderBlocks(
+  blocks: unknown,
+): PageBuilderBlock[] | null {
+  const parsed = pageBuilderBlocksSchema.safeParse(blocks);
+  if (!parsed.success) return null;
+  let complete = parsed.data;
+  for (;;) {
+    const checked = pageBuilderPublishBlocksSchema.safeParse(complete);
+    if (checked.success) return complete;
+    const incomplete = new Set(
+      checked.error.issues.flatMap((issue) =>
+        typeof issue.path[0] === "number" ? [issue.path[0]] : [],
+      ),
+    );
+    if (incomplete.size === 0) return [];
+    complete = complete.filter((_, index) => !incomplete.has(index));
+  }
+}
 
 export function stripPageBuilderPrivateConfig(blocks: unknown) {
   const parsed = pageBuilderBlocksSchema.safeParse(blocks);

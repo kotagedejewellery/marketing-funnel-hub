@@ -8,16 +8,14 @@ import {
 } from "./links";
 
 describe("public destinations", () => {
-  it("uses assignment, branch, then site CTA fallbacks", () => {
+  it("uses the assignment, then the branch label, without a template", () => {
     const base = {
       number: "628123456789",
       product: "Cincin",
       branch: "Surabaya",
       assignmentLabel: null,
       branchLabel: "Hubungi Surabaya",
-      defaultLabel: "Hubungi kami",
-      assignmentMessage: null,
-      defaultMessage: "Halo {product} di {branch}",
+      assignmentMessage: "Halo {product} di {branch}",
     };
     expect(resolveWhatsappCta(base)).toMatchObject({
       ctaLabel: "Hubungi Surabaya",
@@ -35,9 +33,21 @@ describe("public destinations", () => {
       ctaLabel: "Tanya sekarang",
       message: "Mau Cincin",
     });
-    expect(resolveWhatsappCta({ ...base, branchLabel: null }).ctaLabel).toBe(
-      "Hubungi kami",
-    );
+  });
+  it("keeps WhatsApp working when a copied value is missing", () => {
+    expect(
+      resolveWhatsappCta({
+        number: "628123456789",
+        product: "Cincin",
+        branch: "Solo",
+        assignmentLabel: null,
+        branchLabel: null,
+        assignmentMessage: null,
+      }),
+    ).toMatchObject({
+      ctaLabel: "Hubungi via WhatsApp",
+      message: "Halo, saya tertarik dengan Cincin di cabang Solo.",
+    });
   });
   it("uses the assignment message before the site default", () => {
     expect(

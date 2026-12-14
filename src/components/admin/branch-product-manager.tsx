@@ -435,8 +435,8 @@ function BranchProductForm({
       </p>
       <p className="text-sm leading-6 text-muted-foreground">
         Nama dan deskripsi kosong mengikuti jenis produk bersama. Label kosong
-        mengikuti pengaturan cabang lalu Standar &amp; Template KGJ; pesan
-        kosong mengikuti Standar &amp; Template KGJ.
+        mengikuti label CTA cabang. Pesan kosong diisi salinan pesan dari
+        Standar &amp; Template KGJ saat disimpan.
       </p>
       <div>
         <label htmlFor={`display-name-${product.id}`} className="font-medium">

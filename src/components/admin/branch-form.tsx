@@ -100,7 +100,7 @@ export function BranchForm({ branch }: { branch: Branch | null }) {
         />
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Dipakai oleh produk cabang yang tidak memiliki label khusus. Kosongkan
-          untuk mengikuti Standar &amp; Template KGJ.
+          untuk menyalin label dari Standar &amp; Template KGJ saat disimpan.
         </p>
         <FieldError message={state.errors.ctaLabel} />
       </div>

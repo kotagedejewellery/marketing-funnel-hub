@@ -120,12 +120,6 @@ describe("POST /api/forms/[slug]/[formId]", () => {
           message: "Halo, saya tertarik {product} di {branch}.",
         },
       ],
-      [
-        {
-          defaultCtaLabel: "Hubungi kami",
-          defaultWhatsappMessage: "Halo, saya tertarik {product}.",
-        },
-      ],
     ];
     mocks.getDatabase.mockReturnValue({
       select: vi.fn(() => readRows(rows.shift() ?? [])),

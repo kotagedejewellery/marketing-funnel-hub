@@ -6,7 +6,7 @@ import { FormFeedback } from "@/components/admin/admin-toast";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { PageOrderControls } from "@/components/admin/page-order-controls";
 import type { faqs } from "@/lib/db/schema";
-import { saveFaq, startBranchFaqs } from "@/modules/admin/faqs/actions";
+import { saveFaq } from "@/modules/admin/faqs/actions";
 
 type FaqRecord = Pick<
   typeof faqs.$inferSelect,
@@ -19,19 +19,12 @@ const inputClass =
 export function FaqManager({
   faqs,
   branchId = null,
-  inherits = false,
   sharedTemplate = false,
 }: {
   faqs: FaqRecord[];
   branchId?: string | null;
-  inherits?: boolean;
   sharedTemplate?: boolean;
 }) {
-  const [copyState, copyAction, copying] = useActionState(startBranchFaqs, {
-    message: "",
-    errors: {},
-  });
-
   return (
     <section className="mt-6 rounded-2xl bg-card p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -41,29 +34,13 @@ export function FaqManager({
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {sharedTemplate
-              ? "Dipakai cabang hingga cabang menyalinnya menjadi FAQ khusus. Gunakan tombol Naik/Turun pada daftar untuk mengubah urutan template."
-              : inherits
-                ? "Cabang ini masih mengikuti template FAQ KGJ. Salin dahulu untuk mengubahnya khusus cabang."
-                : "Atur pertanyaan, jawaban, dan status tampil. Gunakan tombol Naik/Turun pada daftar untuk mengubah urutan."}
+              ? "Disalin ke halaman cabang baru saat cabang dibuat; perubahan di sini tidak mengubah halaman yang sudah ada. Gunakan tombol Naik/Turun pada daftar untuk mengubah urutan template."
+              : "Atur pertanyaan, jawaban, dan status tampil. Gunakan tombol Naik/Turun pada daftar untuk mengubah urutan."}
           </p>
         </div>
-        {inherits && branchId ? (
-          <form action={copyAction}>
-            <input type="hidden" name="branchId" value={branchId} />
-            <button
-              type="submit"
-              disabled={copying}
-              className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-            >
-              {copying ? "Menyalin..." : "Kustomisasi FAQ cabang"}
-            </button>
-            <FormFeedback state={copyState} pending={copying} />
-          </form>
-        ) : (
-          <FormDialog title="Tambah FAQ" triggerLabel="Tambah FAQ" primary>
-            <FaqForm faq={null} branchId={branchId} />
-          </FormDialog>
-        )}
+        <FormDialog title="Tambah FAQ" triggerLabel="Tambah FAQ" primary>
+          <FaqForm faq={null} branchId={branchId} />
+        </FormDialog>
       </div>
 
       {faqs.length === 0 ? (
@@ -83,20 +60,18 @@ export function FaqManager({
                   {faq.isActive ? "Aktif" : "Nonaktif"}
                 </p>
               </div>
-              {!inherits && (
-                <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-                  <PageOrderControls
-                    kind="faq"
-                    id={faq.id}
-                    branchId={branchId}
-                    index={index}
-                    count={faqs.length}
-                  />
-                  <FormDialog title="Edit FAQ" triggerLabel="Edit">
-                    <FaqForm faq={faq} branchId={branchId} />
-                  </FormDialog>
-                </div>
-              )}
+              <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <PageOrderControls
+                  kind="faq"
+                  id={faq.id}
+                  branchId={branchId}
+                  index={index}
+                  count={faqs.length}
+                />
+                <FormDialog title="Edit FAQ" triggerLabel="Edit">
+                  <FaqForm faq={faq} branchId={branchId} />
+                </FormDialog>
+              </div>
             </li>
           ))}
         </ul>

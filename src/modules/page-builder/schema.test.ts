@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  completePageBuilderBlocks,
   googleSheetsDestinationSchema,
   pageBuilderBlocksSchema,
   pageBuilderPublishBlocksSchema,
@@ -183,6 +184,38 @@ describe("Branch Page Builder schema", () => {
     expect(pageBuilderPublishBlocksSchema.safeParse(sections).success).toBe(
       false,
     );
+  });
+
+  it("keeps only complete blocks for the public page while saving every block", () => {
+    const text = {
+      id,
+      type: "rich_text",
+      text: "Halo",
+      width: "full",
+      isVisible: true,
+    };
+    const imageWithoutAlt = {
+      id: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+      type: "image",
+      path: "builder/3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4/4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4.webp",
+      alt: "",
+      width: "full",
+      isVisible: true,
+    };
+    const faq = {
+      id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+      type: "section",
+      sectionKey: "faq",
+      width: "full",
+      isVisible: true,
+    };
+    const duplicateFaq = { ...faq, id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4" };
+
+    expect(
+      completePageBuilderBlocks([text, imageWithoutAlt, faq, duplicateFaq]),
+    ).toEqual([text, faq]);
+    expect(completePageBuilderBlocks({ not: "blocks" })).toBeNull();
+    expect(completePageBuilderBlocks(null)).toBeNull();
   });
 
   it("removes executable HTML on every sanitization pass", () => {

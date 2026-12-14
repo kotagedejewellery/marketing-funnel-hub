@@ -15,6 +15,7 @@ import { requireAdmin, requireTechnicalAdmin } from "@/modules/admin/access";
 import { appendPageBlockIfCustomized } from "@/modules/admin/link-bio/page-blocks";
 
 import { branchProductSchema } from "./product-validation";
+import { readTemplate } from "./template-copy";
 
 type ActionState = {
   message: string;
@@ -131,7 +132,14 @@ export async function addExistingProductToBranch(
       } else {
         const [createdAssignment] = await tx
           .insert(productBranches)
-          .values({ branchId, productId, isActive: true, sortOrder })
+          .values({
+            branchId,
+            productId,
+            isActive: true,
+            sortOrder,
+            whatsappMessageTemplate: (await readTemplate(tx))
+              .defaultWhatsappMessage,
+          })
           .returning({ id: productBranches.id });
         assignmentId = createdAssignment?.id;
       }
@@ -247,6 +255,8 @@ export async function createProductForBranch(
           productId: created.id,
           isActive: true,
           sortOrder: Number(lastAssignmentOrder[0]?.value ?? -1) + 1,
+          whatsappMessageTemplate: (await readTemplate(tx))
+            .defaultWhatsappMessage,
         })
         .returning({ id: productBranches.id });
       if (createdAssignment)
@@ -358,7 +368,9 @@ export async function saveBranchProduct(
         displayName: input.displayName,
         description: input.description,
         ctaLabel: input.ctaLabel,
-        whatsappMessageTemplate: input.whatsappMessageTemplate,
+        whatsappMessageTemplate:
+          input.whatsappMessageTemplate ??
+          (await readTemplate(tx)).defaultWhatsappMessage,
         ...(canUpdateMetaEvent && { metaEventName: input.metaEventName }),
       };
       if (existing) {

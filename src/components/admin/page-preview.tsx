@@ -30,8 +30,8 @@ export function PagePreview({
         <div>
           <h2 className="font-serif text-2xl">Pratinjau Builder</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Menampilkan susunan awal atau draft terakhir yang tersimpan · tanpa
-            tracking. Perubahan blok tampil di publik setelah diterbitkan.
+            Menampilkan halaman yang sedang tayang · tanpa tracking. Blok yang
+            belum lengkap tidak ditampilkan.
           </p>
         </div>
         <div className="flex items-center gap-3">

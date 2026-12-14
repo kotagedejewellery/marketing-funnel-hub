@@ -45,9 +45,7 @@ export async function getProductAssignments(
       branch: branch.name,
       assignmentLabel: assignment?.ctaLabel ?? null,
       branchLabel: branch.ctaLabel,
-      defaultLabel: settings.defaultCtaLabel,
       assignmentMessage: assignment?.whatsappMessageTemplate ?? null,
-      defaultMessage: settings.defaultWhatsappMessage,
     });
     return {
       id: branch.id,

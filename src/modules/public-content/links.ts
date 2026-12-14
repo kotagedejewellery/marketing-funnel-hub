@@ -61,19 +61,24 @@ export function whatsappHref(
   return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
 }
 
+// Branch and assignment values are copied from Standar & Template KGJ when
+// they are created. These constants only keep WhatsApp working if a copied
+// value is ever missing; they never read the template.
+const missingCtaLabel = "Hubungi via WhatsApp";
+const missingWhatsappMessage =
+  "Halo, saya tertarik dengan {product} di cabang {branch}.";
+
 export function resolveWhatsappCta(input: {
   number: string;
   product: string;
   branch: string;
   assignmentLabel: string | null;
   branchLabel: string | null;
-  defaultLabel: string;
   assignmentMessage: string | null;
-  defaultMessage: string;
 }) {
-  const template = input.assignmentMessage ?? input.defaultMessage;
+  const template = input.assignmentMessage ?? missingWhatsappMessage;
   return {
-    ctaLabel: input.assignmentLabel ?? input.branchLabel ?? input.defaultLabel,
+    ctaLabel: input.assignmentLabel ?? input.branchLabel ?? missingCtaLabel,
     message: template
       .replaceAll("{product}", input.product)
       .replaceAll("{branch}", input.branch),

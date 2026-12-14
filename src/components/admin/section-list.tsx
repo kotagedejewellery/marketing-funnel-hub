@@ -35,7 +35,7 @@ export function SectionList({ sections }: { sections: Section[] }) {
           Template susunan section
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Dipakai cabang hingga cabang menyimpan susunan sectionnya sendiri.
+          Disalin ke halaman cabang baru. Halaman yang sudah ada tidak berubah.
         </p>
       </div>
       <FormFeedback state={state} pending={pending} />

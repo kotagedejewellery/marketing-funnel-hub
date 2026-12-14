@@ -23,9 +23,10 @@ import {
 } from "@/components/admin/page-data-manager-context";
 import { FormDialog } from "@/components/admin/form-dialog";
 import {
-  publishPageBuilder,
-  savePageBuilderDraft,
+  discardUnpublishedBuilderDraft,
+  savePageBuilder,
   uploadPageBuilderImage,
+  activateBranchSection,
 } from "@/modules/page-builder/actions";
 import { sectionSupportsPublicTitle } from "@/modules/admin/branches/page-validation";
 import {
@@ -77,7 +78,7 @@ type TypographyValues = Partial<
 >;
 
 const pageDataToolGroups: { label: string; tools: PageDataToolKey[] }[] = [
-  { label: "Identitas & struktur", tools: ["identity", "sections"] },
+  { label: "Identitas", tools: ["identity"] },
   { label: "Promosi & galeri", tools: ["campaigns", "gallery"] },
   { label: "Konversi", tools: ["cta", "formResponses"] },
   { label: "Kepercayaan & informasi", tools: ["reviews", "faq"] },
@@ -87,7 +88,6 @@ const pageDataToolGroups: { label: string; tools: PageDataToolKey[] }[] = [
 
 const pageDataToolSummaryIds: Partial<Record<PageDataToolKey, string>> = {
   identity: "profile",
-  sections: "sections",
   campaigns: "campaign",
   gallery: "gallery",
   cta: "cta",
@@ -120,9 +120,7 @@ export function BranchPageBuilder({
   initialBlocks,
   initialRevision = null,
   initialSelectedBlockId = null,
-  publishedBlocks: initialPublishedBlocks = initialBlocks,
-  isPublished: initialIsPublished = false,
-  publishedAt: initialPublishedAt = null,
+  hasUnpublishedDraft = false,
   privacyUrl = null,
   googleSheetsConfigured = false,
   canManageFormMeta = false,
@@ -137,9 +135,7 @@ export function BranchPageBuilder({
   initialBlocks: PageBuilderBlock[];
   initialRevision?: number | null;
   initialSelectedBlockId?: string | null;
-  publishedBlocks?: PageBuilderBlock[];
-  isPublished?: boolean;
-  publishedAt?: string | null;
+  hasUnpublishedDraft?: boolean;
   privacyUrl?: string | null;
   googleSheetsConfigured?: boolean;
   canManageFormMeta?: boolean;
@@ -153,11 +149,7 @@ export function BranchPageBuilder({
   const [blocks, setBlocks] = useState(initialBlocks);
   const [savedBlocks, setSavedBlocks] = useState(initialBlocks);
   const [savedRevision, setSavedRevision] = useState(initialRevision);
-  const [publishedBlocks, setPublishedBlocks] = useState(
-    initialPublishedBlocks,
-  );
-  const [isPublished, setIsPublished] = useState(initialIsPublished);
-  const [publishedAt, setPublishedAt] = useState(initialPublishedAt);
+  const [oldDraftPending, setOldDraftPending] = useState(hasUnpublishedDraft);
   const [saveFailure, setSaveFailure] = useState<"error" | "conflict" | null>(
     null,
   );
@@ -176,10 +168,18 @@ export function BranchPageBuilder({
     selectedInitialBlockId,
   );
   const [message, setMessage] = useState("");
-  const [pendingKind, setPendingKind] = useState<"autosave" | "publish" | null>(
+  const [pendingKind, setPendingKind] = useState<
+    "autosave" | "old-draft" | null
+  >(null);
+  const [sourceDataOpen, setSourceDataOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<"edit" | "preview">(
+    "edit",
+  );
+  const libraryTriggerRef = useRef<HTMLButtonElement>(null);
+  const [activatingSection, setActivatingSection] = useState<string | null>(
     null,
   );
-  const [sourceDataOpen, setSourceDataOpen] = useState(false);
   const [activeDataSelection, setActiveDataSelection] =
     useState<PageDataSelection | null>(null);
   const [canvasFocusId, setCanvasFocusId] = useState<string | null>(
@@ -207,8 +207,6 @@ export function BranchPageBuilder({
   const pending = pendingKind !== null;
   const hasUnsavedChanges =
     JSON.stringify(blocks) !== JSON.stringify(savedBlocks);
-  const hasUnpublishedChanges =
-    !isPublished || JSON.stringify(blocks) !== JSON.stringify(publishedBlocks);
   const draftReadiness = pageBuilderBlocksSchema.safeParse(blocks);
   const publishReadiness = pageBuilderPublishBlocksSchema.safeParse(blocks);
   const referenceIssue = unavailableReferenceIssue(blocks, catalog);
@@ -226,24 +224,38 @@ export function BranchPageBuilder({
         );
   const issueBlock = referenceBlock ?? blocks[validationIndex];
   const saveIssue =
-    referenceIssue ??
-    (!draftReadiness.success
-      ? "Lengkapi pengaturan blok yang masih belum valid."
-      : null);
-  const hasVisibleProductCta = blocks.some(
-    (block) => block.type === "product_cta" && block.isVisible,
-  );
-  const hasVisibleBlock = blocks.some((block) => block.isVisible);
+    blocks.length === 0
+      ? "Tambahkan minimal satu blok."
+      : oldDraftPending
+        ? "Pilih dulu nasib draft lama di atas."
+        : !draftReadiness.success
+          ? "Lengkapi pengaturan blok yang masih belum valid."
+          : null;
   const needsPrivacyUrl =
     !privacyUrl &&
     blocks.some((block) => block.type === "form" && block.isVisible);
-  const publishIssue =
-    blocks.length === 0
-      ? "Tambahkan minimal satu blok sebelum menerbitkan."
-      : (referenceIssue ??
-        (!publishReadiness.success
-          ? validationMessage(validationIssue ?? undefined)
-          : null));
+  // Saved blocks go live at once; these are visible blocks the public page
+  // still leaves out until their data or settings are complete.
+  const hiddenIssue =
+    referenceIssue ??
+    (!publishReadiness.success
+      ? validationMessage(validationIssue ?? undefined)
+      : null);
+  const incompleteBlockMessages = new Map(
+    publishReadiness.success
+      ? []
+      : publishReadiness.error.issues.flatMap((issue) => {
+          const block =
+            typeof issue.path[0] === "number" ? blocks[issue.path[0]] : null;
+          return block ? [[block.id, issue.message] as const] : [];
+        }),
+  );
+  const hiddenBlockCount = blocks.filter(
+    (block) =>
+      block.isVisible &&
+      (incompleteBlockMessages.has(block.id) ||
+        sourceReferenceIssue(block, catalog)),
+  ).length;
   const hasActiveProductCta = catalog.products.some(
     (product) => product.assignment,
   );
@@ -266,9 +278,6 @@ export function BranchPageBuilder({
     setBlocks(initialBlocks);
     setSavedBlocks(initialBlocks);
     setSavedRevision(initialRevision);
-    setPublishedBlocks(initialPublishedBlocks);
-    setIsPublished(initialIsPublished);
-    setPublishedAt(initialPublishedAt);
     setSaveFailure(null);
     latestInitialRevisionRef.current = initialRevision;
     setSelectedId((current) =>
@@ -276,14 +285,7 @@ export function BranchPageBuilder({
         ? current
         : (initialBlocks[0]?.id ?? null),
     );
-  }, [
-    hasUnsavedChanges,
-    initialBlocks,
-    initialIsPublished,
-    initialPublishedAt,
-    initialPublishedBlocks,
-    initialRevision,
-  ]);
+  }, [hasUnsavedChanges, initialBlocks, initialRevision]);
 
   useEffect(() => {
     if (sourceDataOpen || !restoreSourceDataFocusRef.current) return;
@@ -361,14 +363,12 @@ export function BranchPageBuilder({
       startTransition(async () => {
         setPendingKind("autosave");
         try {
-          const result = await savePageBuilderDraft(
+          const result = await savePageBuilder(
             branchId,
             blocksToSave,
             savedRevision,
           );
-          setMessage(
-            result.ok ? "Perubahan tersimpan otomatis." : result.message,
-          );
+          setMessage(result.message);
           if (result.ok) {
             setSavedBlocks(blocksToSave);
             setSavedRevision(result.revision);
@@ -527,8 +527,176 @@ export function BranchPageBuilder({
     );
   }
 
+  function replaceSelected(next: PageBuilderBlock, historyGroup?: string) {
+    commitBlocks(
+      (current) =>
+        current.map((block) => (block.id === next.id ? next : block)),
+      historyGroup,
+    );
+  }
+
   function endHistoryGroup() {
     historyGroupRef.current = null;
+  }
+
+  function addFromLibrary(block: PageBuilderBlockInput) {
+    setLibraryOpen(false);
+    setCanvasFocusId(add(block));
+  }
+
+  function openDataFromLibrary(tool: PageDataToolKey) {
+    restoreSourceDataFocusRef.current = false;
+    sourceDataTriggerRef.current = libraryTriggerRef.current;
+    setLibraryOpen(false);
+    setActiveDataSelection({ tool });
+    setSourceDataOpen(true);
+  }
+
+  function closeLibrary() {
+    setLibraryOpen(false);
+    libraryTriggerRef.current?.focus();
+  }
+
+  function newFormBlock(): PageBuilderBlockInput {
+    return {
+      type: "form",
+      title: "Konsultasi",
+      showTitle: true,
+      description: "Isi data Anda, lalu lanjut ke WhatsApp.",
+      showDescription: true,
+      submitLabel: "Simpan data",
+      privacyNotice:
+        "Data Anda disimpan oleh KGJ untuk menindaklanjuti konsultasi.",
+      thankYouTitle: "Terima kasih",
+      thankYouMessage:
+        "Data Anda sudah kami terima. Lanjutkan ke WhatsApp untuk menghubungi cabang.",
+      continueLabel: "Lanjut ke WhatsApp",
+      autoWhatsapp: true,
+      assignmentId: catalog.products.find((product) => product.assignment)!
+        .assignment!.id,
+      fields: [
+        {
+          id: crypto.randomUUID(),
+          name: "nama",
+          label: "Nama",
+          type: "text",
+          placeholder: "",
+          help: "",
+          required: true,
+          options: [],
+        },
+      ],
+      width: "full",
+      isVisible: true,
+    };
+  }
+
+  const activeSectionKeys = new Set(
+    catalog.sections.map((section) => section.sectionKey),
+  );
+  const libraryItems: BlockLibraryItem[] = blockLibrary.map((item) => {
+    if (item.sectionKey && !activeSectionKeys.has(item.sectionKey))
+      return {
+        ...item,
+        description:
+          "Belum aktif. Pilih untuk mengaktifkan dan menambahkannya.",
+      };
+    if (item.key === "form" && !hasActiveProductCta)
+      return {
+        ...item,
+        description: "Perlu Tombol WhatsApp aktif. Pilih untuk mengaturnya.",
+      };
+    return item;
+  });
+
+  function activateSection(
+    sectionKey: SectionBlock["sectionKey"],
+    addToCanvas: boolean,
+  ) {
+    if (activatingSection) return;
+    setActivatingSection(sectionKey);
+    setMessage("Mengaktifkan section...");
+    startTransition(async () => {
+      try {
+        const result = await activateBranchSection(branchId, sectionKey);
+        if (result.ok) {
+          if (addToCanvas)
+            setCanvasFocusId(
+              add({
+                type: "section",
+                sectionKey,
+                width: "full",
+                isVisible: true,
+              }),
+            );
+          router.refresh();
+        }
+        setMessage(result.message);
+      } catch {
+        setMessage("Gagal mengaktifkan section. Coba lagi.");
+      } finally {
+        setActivatingSection(null);
+      }
+    });
+  }
+
+  function selectLibraryItem(item: BlockLibraryItem) {
+    if (item.sectionKey && !activeSectionKeys.has(item.sectionKey)) {
+      setLibraryOpen(false);
+      activateSection(item.sectionKey, true);
+      return;
+    }
+    if (item.sectionKey) {
+      addFromLibrary({
+        type: "section",
+        sectionKey: item.sectionKey,
+        width: "full",
+        isVisible: true,
+      });
+      return;
+    }
+    switch (item.key) {
+      case "text":
+        addFromLibrary({
+          type: "rich_text",
+          text: "Tulis pesan Anda di sini.",
+          width: "full",
+          isVisible: true,
+        });
+        return;
+      case "whatsapp":
+        openDataFromLibrary("cta");
+        return;
+      case "link":
+        openDataFromLibrary("links");
+        return;
+      case "image":
+        addFromLibrary({
+          type: "image",
+          path: "",
+          alt: "",
+          width: "full",
+          isVisible: true,
+        });
+        return;
+      case "form":
+        if (!hasActiveProductCta) {
+          setMessage("Tambahkan CTA WhatsApp aktif sebelum membuat form.");
+          openDataFromLibrary("cta");
+          return;
+        }
+        addFromLibrary(newFormBlock());
+        return;
+      case "spacer":
+        addFromLibrary({
+          type: "spacer",
+          spacingPx: 32,
+          showDivider: false,
+          width: "full",
+          isVisible: true,
+        });
+        return;
+    }
   }
 
   function retrySave() {
@@ -636,39 +804,53 @@ export function BranchPageBuilder({
     setSourceDataOpen(false);
   }
 
-  function publish() {
-    if (publishIssue) {
-      setMessage(publishIssue);
-      return;
-    }
+  function publishOldDraft() {
     historyGroupRef.current = null;
     startTransition(async () => {
-      setPendingKind("publish");
+      setPendingKind("old-draft");
       try {
-        const result = await publishPageBuilder(
-          branchId,
-          blocks,
-          savedRevision,
-        );
+        const result = await savePageBuilder(branchId, blocks, savedRevision);
         setMessage(result.message);
         if (result.ok) {
           setSavedBlocks(blocks);
           setSavedRevision(result.revision);
-          setPublishedBlocks(blocks);
-          setIsPublished(true);
-          setPublishedAt(new Date().toISOString());
+          setOldDraftPending(false);
           setSaveFailure(null);
-          setHistory({ past: [], future: [] });
-          setRemovedBlock(null);
           window.dispatchEvent(new Event("kgj:admin-saved"));
         } else {
           setSaveFailure(result.conflict ? "conflict" : "error");
         }
       } catch {
-        setMessage(
-          "Penyimpanan belum berhasil. Periksa koneksi lalu coba lagi.",
+        setMessage("Draft lama belum dapat diterbitkan. Coba lagi.");
+      } finally {
+        setPendingKind(null);
+      }
+    });
+  }
+
+  function keepPublicVersion() {
+    if (savedRevision === null) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm("Perubahan di kanvas akan dibuang. Lanjutkan?")
+    )
+      return;
+    startTransition(async () => {
+      setPendingKind("old-draft");
+      try {
+        const result = await discardUnpublishedBuilderDraft(
+          branchId,
+          savedRevision,
         );
-        setSaveFailure("error");
+        setMessage(result.message);
+        if (result.ok) {
+          setSavedBlocks(blocks);
+          window.location.reload();
+        } else if (result.conflict) {
+          setSaveFailure("conflict");
+        }
+      } catch {
+        setMessage("Versi publik belum dapat dipakai. Coba lagi.");
       } finally {
         setPendingKind(null);
       }
@@ -686,7 +868,8 @@ export function BranchPageBuilder({
             Builder Link Bio
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {branchName} · susun halaman, pratinjau tersimpan, lalu terbitkan.
+            {branchName} · setiap perubahan tersimpan otomatis dan langsung
+            tayang.
           </p>
           <p
             role="status"
@@ -694,95 +877,91 @@ export function BranchPageBuilder({
             className="mt-3 inline-flex min-h-7 items-center rounded-full bg-secondary px-3 text-xs font-semibold text-muted-foreground"
           >
             {pending
-              ? pendingKind === "publish"
-                ? "Menerbitkan perubahan..."
-                : "Menyimpan otomatis..."
+              ? pendingKind === "old-draft"
+                ? "Memproses draft lama..."
+                : "Menyimpan..."
               : hasUnsavedChanges
                 ? saveFailure === "conflict"
                   ? "Versi lain sudah tersimpan"
                   : saveFailure
-                    ? "Penyimpanan otomatis belum berhasil"
-                    : saveIssue
-                      ? "Lengkapi pengaturan sebelum perubahan dapat disimpan"
-                      : "Perubahan akan tersimpan otomatis"
-                : savedRevision === null
-                  ? "Susunan awal belum disimpan sebagai draft"
-                  : "Draft tersimpan otomatis"}
+                    ? "Penyimpanan belum berhasil"
+                    : (saveIssue ?? "Perubahan akan tersimpan dan tayang")
+                : oldDraftPending
+                  ? "Draft lama belum diterbitkan"
+                  : savedRevision === null
+                    ? "Halaman publik memakai susunan lama sampai blok diubah"
+                    : "Tersimpan dan tayang"}
           </p>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            <span className="font-semibold">
-              {hasUnpublishedChanges
-                ? "Perubahan belum diterbitkan"
-                : referenceIssue
-                  ? "Periksa data halaman"
-                  : "Halaman publik sudah sesuai"}
-            </span>{" "}
-            {hasUnpublishedChanges
-              ? "Draft belum tampil di halaman publik."
-              : referenceIssue
-                ? "Data yang digunakan halaman tidak tersedia."
-                : publishedAt
-                  ? `Sama dengan halaman publik sejak ${new Intl.DateTimeFormat(
-                      "id-ID",
-                      {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      },
-                    ).format(new Date(publishedAt))}.`
-                  : "Sama dengan halaman publik."}
-          </p>
-          {(hasUnpublishedChanges || referenceIssue) && (
-            <p
-              role="status"
-              aria-live="polite"
-              className={`mt-2 text-xs leading-5 ${
-                publishIssue ? "text-muted-foreground" : "text-foreground"
-              }`}
+          {oldDraftPending && (
+            <div
+              role="region"
+              aria-label="Draft lama"
+              className="mt-3 max-w-xl rounded-xl border border-[var(--kgj-accent)] bg-[var(--kgj-accent-soft)]/40 p-4 text-sm leading-6"
             >
-              <span className="font-semibold">
-                {referenceIssue && !hasUnpublishedChanges
-                  ? "Data blok tidak tersedia"
-                  : publishIssue
-                    ? "Belum siap diterbitkan"
-                    : "Siap diterbitkan"}
+              <p className="font-semibold">
+                Halaman ini punya draft lama yang belum diterbitkan.
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                Kanvas menampilkan draft tersebut. Sekarang setiap perubahan
+                langsung tayang, jadi pilih dulu: terbitkan draft ini, atau
+                buang dan pakai versi yang sedang tayang.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={pending || !draftReadiness.success}
+                  onClick={publishOldDraft}
+                  className="min-h-11 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                >
+                  Terbitkan draft lama
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={keepPublicVersion}
+                  className="min-h-11 rounded-full border border-border bg-card px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                >
+                  Pakai versi publik
+                </button>
+              </div>
+            </div>
+          )}
+          {hiddenBlockCount > 0 && (
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                {hiddenBlockCount} blok belum tampil di halaman publik.
               </span>{" "}
-              {publishIssue && issueBlock && (
-                <>{label(issueBlock, catalog)}: </>
+              {hiddenIssue && issueBlock && (
+                <>
+                  {label(issueBlock, catalog)}: {hiddenIssue}
+                </>
               )}
-              {publishIssue ??
-                (!hasVisibleBlock
-                  ? "Tidak ada blok yang tampil di halaman publik."
-                  : hasVisibleProductCta
-                    ? "CTA WhatsApp tampil dan pengaturan blok telah diperiksa."
-                    : "Halaman tetap dapat diterbitkan tanpa CTA WhatsApp produk yang tampil.")}
             </p>
           )}
-          {(hasUnpublishedChanges || referenceIssue) &&
-            publishIssue &&
-            issueBlock && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedId(issueBlock.id);
-                  if (
-                    !referenceIssue &&
-                    issueBlock.type === "form" &&
-                    validationIssue?.path.includes("googleSheets")
-                  ) {
-                    repairFormIdRef.current = issueBlock.id;
-                    setRepairRequest((current) => current + 1);
-                  } else {
-                    inspectorHeadingRef.current?.scrollIntoView?.({
-                      block: "nearest",
-                    });
-                    inspectorHeadingRef.current?.focus();
-                  }
-                }}
-                className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                Perbaiki {label(issueBlock, catalog)}
-              </button>
-            )}
+          {hiddenBlockCount > 0 && hiddenIssue && issueBlock && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedId(issueBlock.id);
+                if (
+                  !referenceIssue &&
+                  issueBlock.type === "form" &&
+                  validationIssue?.path.includes("googleSheets")
+                ) {
+                  repairFormIdRef.current = issueBlock.id;
+                  setRepairRequest((current) => current + 1);
+                } else {
+                  inspectorHeadingRef.current?.scrollIntoView?.({
+                    block: "nearest",
+                  });
+                  inspectorHeadingRef.current?.focus();
+                }
+              }}
+              className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              Perbaiki {label(issueBlock, catalog)}
+            </button>
+          )}
           {needsPrivacyUrl && (
             <p
               role="status"
@@ -834,329 +1013,232 @@ export function BranchPageBuilder({
               {saveFailure === "conflict" ? "Muat versi terbaru" : "Coba lagi"}
             </button>
           )}
-          <button
-            type="button"
-            disabled={
-              pending || Boolean(publishIssue) || !hasUnpublishedChanges
-            }
-            onClick={publish}
-            aria-busy={pendingKind === "publish" || undefined}
-            className="min-h-11 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-          >
-            {pendingKind === "publish"
-              ? "Menerbitkan..."
-              : hasUnpublishedChanges
-                ? "Terbitkan perubahan"
-                : "Sudah diterbitkan"}
-          </button>
         </div>
       </header>
 
-      <div className="grid 2xl:grid-cols-[16rem_minmax(18rem,1fr)_24rem_minmax(20rem,24rem)]">
-        <aside className="border-b border-border bg-card/70 p-5 2xl:border-r 2xl:border-b-0">
-          <h2 className="font-semibold">Tambah blok</h2>
-          <div className="mt-3 grid gap-2 text-sm">
-            <BuilderButton
-              label="Teks"
-              onClick={() =>
-                add({
-                  type: "rich_text",
-                  text: "Tulis pesan Anda di sini.",
-                  width: "full",
-                  isVisible: true,
-                })
-              }
-            />
-            <BuilderButton
-              label="Judul"
-              onClick={() =>
-                add({
-                  type: "heading",
-                  text: "Judul bagian",
-                  level: "h2",
-                  isBold: true,
-                  isItalic: false,
-                  textAlign: "left",
-                  width: "full",
-                  isVisible: true,
-                })
-              }
-            />
-            <BuilderButton
-              label="Gambar"
-              onClick={() =>
-                add({
-                  type: "image",
-                  path: "",
-                  alt: "",
-                  width: "full",
-                  isVisible: true,
-                })
-              }
-            />
-            <BuilderButton
-              label="Pemisah & jarak"
-              onClick={() =>
-                add({
-                  type: "spacer",
-                  spacingPx: 32,
-                  showDivider: false,
-                  width: "full",
-                  isVisible: true,
-                })
-              }
-            />
-            <BuilderButton
-              label={hasActiveProductCta ? "Form" : "Form (perlu CTA)"}
-              onClick={(event) => {
-                if (!hasActiveProductCta) {
-                  setMessage(
-                    "Tambahkan CTA WhatsApp aktif sebelum membuat form.",
-                  );
-                  openCtaSourceData(event);
-                  return;
-                }
-                add({
-                  type: "form",
-                  title: "Konsultasi",
-                  showTitle: true,
-                  description: "Isi data Anda, lalu lanjut ke WhatsApp.",
-                  showDescription: true,
-                  submitLabel: "Simpan data",
-                  privacyNotice:
-                    "Data Anda disimpan oleh KGJ untuk menindaklanjuti konsultasi.",
-                  thankYouTitle: "Terima kasih",
-                  thankYouMessage:
-                    "Data Anda sudah kami terima. Lanjutkan ke WhatsApp untuk menghubungi cabang.",
-                  continueLabel: "Lanjut ke WhatsApp",
-                  autoWhatsapp: true,
-                  assignmentId: catalog.products.find(
-                    (product) => product.assignment,
-                  )!.assignment!.id,
-                  fields: [
-                    {
-                      id: crypto.randomUUID(),
-                      name: "nama",
-                      label: "Nama",
-                      type: "text",
-                      placeholder: "",
-                      help: "",
-                      required: true,
-                      options: [],
-                    },
-                  ],
-                  width: "full",
-                  isVisible: true,
-                });
-              }}
-            />
-          </div>
-
-          <h2 className="mt-7 font-semibold">Blok dari data halaman</h2>
-          <div className="mt-3 grid gap-2 text-sm">
-            {catalog.sections.map((section) => (
-              <BuilderButton
-                key={section.sectionKey}
-                label={
-                  section.sectionKey === "products"
-                    ? "Judul daftar WhatsApp"
-                    : section.sectionKey === "secondary_links"
-                      ? "Judul daftar tautan"
-                      : section.sectionKey === "social_links"
-                        ? "Judul daftar media sosial"
-                        : section.label
-                }
-                onClick={() =>
-                  add({
-                    type: "section",
-                    sectionKey: section.sectionKey as Extract<
-                      PageBuilderBlockInput,
-                      { type: "section" }
-                    >["sectionKey"],
-                    width: "full",
-                    isVisible: true,
-                  })
-                }
-              />
-            ))}
-          </div>
-          <p className="mt-4 text-xs leading-5 text-muted-foreground">
-            Kelola CTA dan tautan, lalu tambahkan item individual melalui Semua
-            data halaman.
-          </p>
-        </aside>
-
+      <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
         <div className="min-h-[38rem] bg-[var(--kgj-accent-soft)]/35 p-5 sm:p-7">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">Kanvas halaman</h2>
-            <span className="rounded-full bg-card px-3 py-1 text-xs text-muted-foreground">
-              Seret untuk mengubah urutan
-            </span>
+            <div
+              role="group"
+              aria-label="Tampilan area kerja"
+              className="inline-flex gap-1 rounded-full bg-card p-1"
+            >
+              {(["edit", "preview"] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={workspaceView === view}
+                  onClick={() => setWorkspaceView(view)}
+                  className={`min-h-10 rounded-full px-4 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    workspaceView === view
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-secondary"
+                  }`}
+                >
+                  {view === "edit" ? "Edit" : "Pratinjau"}
+                </button>
+              ))}
+            </div>
           </div>
-          <ol
-            className="mt-4 space-y-3"
-            onDragOver={(event) => event.preventDefault()}
-          >
-            {blocks.map((block, index) => (
-              <li
-                key={block.id}
-                ref={(element) => {
-                  if (element) canvasBlockRefs.current.set(block.id, element);
-                  else canvasBlockRefs.current.delete(block.id);
-                }}
-                data-builder-index={index}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.setData("text/plain", String(index));
-                  setDragOverIndex(index);
-                }}
-                onDragEnd={() => setDragOverIndex(null)}
-                onDragEnter={() => setDragOverIndex(index)}
-                onDrop={(event) => {
-                  const from = Number(event.dataTransfer.getData("text/plain"));
-                  if (Number.isInteger(from)) move(from, index);
-                  setDragOverIndex(null);
-                }}
-                className={`flex min-h-[4.75rem] cursor-grab items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm transition-[border-color,background-color,box-shadow] hover:border-[var(--kgj-accent)] hover:shadow-md focus-within:border-[var(--kgj-accent)] focus-within:shadow-md ${
-                  selectedId === block.id
-                    ? "border-[var(--kgj-accent)] ring-2 ring-[var(--kgj-accent-soft)]"
-                    : "border-border"
-                } ${touchDragId === block.id ? "opacity-60" : ""} ${
-                  dragOverIndex === index && touchDragId !== block.id
-                    ? "border-dashed border-[var(--kgj-accent)] bg-[var(--kgj-accent-soft)]/30"
-                    : ""
-                }`}
+          {workspaceView === "preview" ? (
+            <div className="mt-5">{preview}</div>
+          ) : (
+            <div className="mx-auto mt-5 w-full max-w-[26rem] rounded-[2rem] border border-border bg-background p-3 sm:p-4">
+              <p className="px-1 pb-3 text-center text-xs leading-5 text-muted-foreground">
+                Pilih blok untuk mengubah isinya. Seret atau gunakan Naik/Turun
+                untuk mengubah urutan.
+              </p>
+              <ol
+                className="space-y-2"
+                onDragOver={(event) => event.preventDefault()}
               >
-                <span
-                  aria-hidden="true"
-                  data-builder-drag-handle
-                  data-dragging={touchDragId === block.id || undefined}
-                  className="touch-none cursor-grab"
-                  onPointerDown={(event) => {
-                    if (event.pointerType === "mouse") return;
-                    event.currentTarget.setPointerCapture?.(event.pointerId);
-                    touchDragIdRef.current = block.id;
-                    setTouchDragId(block.id);
-                  }}
-                  onPointerMove={(event) => {
-                    const draggedId = touchDragIdRef.current;
-                    if (!draggedId) return;
-                    const target = document
-                      .elementFromPoint(event.clientX, event.clientY)
-                      ?.closest<HTMLElement>("[data-builder-index]");
-                    const targetIndex = Number(target?.dataset.builderIndex);
-                    if (Number.isInteger(targetIndex))
-                      moveBlockToIndex(draggedId, targetIndex);
-                  }}
-                  onPointerUp={endTouchDrag}
-                  onPointerCancel={endTouchDrag}
-                  onLostPointerCapture={endTouchDrag}
-                >
-                  <svg
-                    viewBox="0 0 12 20"
-                    className="size-4 shrink-0 text-[var(--kgj-accent)]"
+                {blocks.map((block, index) => (
+                  <li
+                    key={block.id}
+                    ref={(element) => {
+                      if (element)
+                        canvasBlockRefs.current.set(block.id, element);
+                      else canvasBlockRefs.current.delete(block.id);
+                    }}
+                    data-builder-index={index}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData("text/plain", String(index));
+                      setDragOverIndex(index);
+                    }}
+                    onDragEnd={() => setDragOverIndex(null)}
+                    onDragEnter={() => setDragOverIndex(index)}
+                    onDrop={(event) => {
+                      const from = Number(
+                        event.dataTransfer.getData("text/plain"),
+                      );
+                      if (Number.isInteger(from)) move(from, index);
+                      setDragOverIndex(null);
+                    }}
+                    className={`rounded-2xl border bg-card p-3 transition-[border-color,background-color] hover:border-[var(--kgj-accent)] focus-within:border-[var(--kgj-accent)] ${
+                      selectedId === block.id
+                        ? "border-[var(--kgj-accent)] ring-2 ring-[var(--kgj-accent-soft)]"
+                        : block.isVisible
+                          ? "border-border"
+                          : "border-dashed border-border"
+                    } ${touchDragId === block.id ? "opacity-60" : ""} ${
+                      dragOverIndex === index && touchDragId !== block.id
+                        ? "border-dashed border-[var(--kgj-accent)] bg-[var(--kgj-accent-soft)]/30"
+                        : ""
+                    }`}
                   >
-                    <circle cx="3" cy="3" r="1.25" fill="currentColor" />
-                    <circle cx="9" cy="3" r="1.25" fill="currentColor" />
-                    <circle cx="3" cy="10" r="1.25" fill="currentColor" />
-                    <circle cx="9" cy="10" r="1.25" fill="currentColor" />
-                    <circle cx="3" cy="17" r="1.25" fill="currentColor" />
-                    <circle cx="9" cy="17" r="1.25" fill="currentColor" />
-                  </svg>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(block.id)}
-                  className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  <span className="block font-semibold">
-                    {label(block, catalog)}
-                  </span>
-                  <span className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span
-                      aria-hidden="true"
-                      className={`size-1.5 rounded-full ${
-                        block.isVisible
-                          ? "bg-[var(--kgj-accent)]"
-                          : "bg-muted-foreground"
-                      }`}
-                    />
-                    {block.isVisible ? "Tampil" : "Disembunyikan"} ·{" "}
-                    {block.width === "full" ? "Lebar penuh" : "Setengah lebar"}
-                    {block.type === "form" && block.showTitle === false && (
-                      <span>Judul disembunyikan</span>
-                    )}
-                    {block.type === "form" &&
-                      block.showDescription === false && (
-                        <span>Deskripsi disembunyikan</span>
-                      )}
-                    {blockConfigurationIssue(block) && (
-                      <span className="font-semibold text-destructive">
-                        {blockConfigurationIssue(block)}
+                    <div className="flex items-start gap-2">
+                      <span
+                        aria-hidden="true"
+                        data-builder-drag-handle
+                        data-dragging={touchDragId === block.id || undefined}
+                        className="mt-0.5 cursor-grab touch-none p-1 text-[var(--kgj-accent)]"
+                        onPointerDown={(event) => {
+                          if (event.pointerType === "mouse") return;
+                          event.currentTarget.setPointerCapture?.(
+                            event.pointerId,
+                          );
+                          touchDragIdRef.current = block.id;
+                          setTouchDragId(block.id);
+                        }}
+                        onPointerMove={(event) => {
+                          const draggedId = touchDragIdRef.current;
+                          if (!draggedId) return;
+                          const target = document
+                            .elementFromPoint(event.clientX, event.clientY)
+                            ?.closest<HTMLElement>("[data-builder-index]");
+                          const targetIndex = Number(
+                            target?.dataset.builderIndex,
+                          );
+                          if (Number.isInteger(targetIndex))
+                            moveBlockToIndex(draggedId, targetIndex);
+                        }}
+                        onPointerUp={endTouchDrag}
+                        onPointerCancel={endTouchDrag}
+                        onLostPointerCapture={endTouchDrag}
+                      >
+                        <DragHandleIcon />
                       </span>
-                    )}
-                    {sourceReferenceIssue(block, catalog) && (
-                      <span className="font-semibold text-destructive">
-                        {sourceReferenceIssue(block, catalog)}
-                      </span>
-                    )}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => remove(block.id)}
-                  className="min-h-11 px-2 text-xs font-bold text-destructive focus-visible:outline-2 focus-visible:outline-offset-2"
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(block.id)}
+                        className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        <span className="block text-xs font-bold text-muted-foreground">
+                          {label(block, catalog)}
+                        </span>
+                        <span className="mt-2 block">
+                          <BlockCanvasPreview block={block} catalog={catalog} />
+                        </span>
+                        <span className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span
+                            aria-hidden="true"
+                            className={`size-1.5 rounded-full ${
+                              block.isVisible
+                                ? "bg-[var(--kgj-accent)]"
+                                : "bg-muted-foreground"
+                            }`}
+                          />
+                          {block.isVisible ? "Tampil" : "Disembunyikan"}
+                          {block.width === "half" && (
+                            <span>Setengah lebar</span>
+                          )}
+                          {block.type === "form" &&
+                            block.showTitle === false && (
+                              <span>Judul disembunyikan</span>
+                            )}
+                          {block.type === "form" &&
+                            block.showDescription === false && (
+                              <span>Deskripsi disembunyikan</span>
+                            )}
+                          {blockConfigurationIssue(block) && (
+                            <span className="font-semibold text-destructive">
+                              {blockConfigurationIssue(block)}
+                            </span>
+                          )}
+                          {sourceReferenceIssue(block, catalog) && (
+                            <span className="font-semibold text-destructive">
+                              {sourceReferenceIssue(block, catalog)}
+                            </span>
+                          )}
+                          {block.isVisible &&
+                            !blockConfigurationIssue(block) &&
+                            incompleteBlockMessages.has(block.id) && (
+                              <span className="font-semibold text-destructive">
+                                Belum tampil:{" "}
+                                {incompleteBlockMessages.get(block.id)}
+                              </span>
+                            )}
+                        </span>
+                      </button>
+                    </div>
+                    <div className="mt-2 flex justify-end gap-1 border-t border-border pt-2">
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() => move(index, index - 1)}
+                        className="min-h-9 rounded-full px-3 text-xs font-bold hover:bg-secondary disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
+                        aria-label={`Naikkan ${label(block, catalog)}`}
+                      >
+                        Naik
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === blocks.length - 1}
+                        onClick={() => move(index, index + 1)}
+                        className="min-h-9 rounded-full px-3 text-xs font-bold hover:bg-secondary disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
+                        aria-label={`Turunkan ${label(block, catalog)}`}
+                      >
+                        Turun
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => remove(block.id)}
+                        className="min-h-9 rounded-full px-3 text-xs font-bold text-destructive hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {blocks.length === 0 && (
+                <p className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-sm leading-6 text-muted-foreground">
+                  Halaman masih kosong. Pilih Tambah blok untuk mulai menyusun.
+                </p>
+              )}
+              {removedBlock && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-secondary px-4 py-3 text-sm"
                 >
-                  Hapus
-                </button>
-                <div className="flex shrink-0 gap-1">
+                  <span>Blok dihapus dari draft.</span>
                   <button
                     type="button"
-                    disabled={index === 0}
-                    onClick={() => move(index, index - 1)}
-                    className="min-h-11 px-1 text-xs font-bold disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
-                    aria-label={`Naikkan ${label(block, catalog)}`}
+                    onClick={undoRemove}
+                    className="min-h-10 font-bold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    Naik
-                  </button>
-                  <button
-                    type="button"
-                    disabled={index === blocks.length - 1}
-                    onClick={() => move(index, index + 1)}
-                    className="min-h-11 px-1 text-xs font-bold disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
-                    aria-label={`Turunkan ${label(block, catalog)}`}
-                  >
-                    Turun
+                    Urungkan
                   </button>
                 </div>
-              </li>
-            ))}
-          </ol>
-          {blocks.length === 0 && (
-            <p className="mt-8 rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm leading-6 text-muted-foreground">
-              Tambahkan blok bebas atau section data dari panel kiri. CTA dan
-              tautan individual ditambahkan dari Semua data halaman.
-            </p>
-          )}
-          {removedBlock && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary px-4 py-3 text-sm"
-            >
-              <span>Blok dihapus dari draft.</span>
+              )}
               <button
+                ref={libraryTriggerRef}
                 type="button"
-                onClick={undoRemove}
-                className="min-h-10 font-bold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                onClick={() => setLibraryOpen(true)}
+                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-dashed border-[var(--kgj-accent)] bg-card text-sm font-bold text-[var(--kgj-accent)] transition-colors hover:bg-[var(--kgj-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                Urungkan
+                <BlockIcon name="plus" className="size-5" />
+                Tambah blok
               </button>
             </div>
           )}
         </div>
 
-        <aside className="border-t border-border bg-card p-5 2xl:border-t-0 2xl:border-l">
+        <aside className="border-t border-border bg-card p-5 xl:border-t-0 xl:border-l">
           <h2
             ref={inspectorHeadingRef}
             tabIndex={-1}
@@ -1181,20 +1263,72 @@ export function BranchPageBuilder({
                   />
                   Tampilkan blok
                 </label>
-                <label className="block">
-                  Lebar
-                  <select
-                    value={selected.width}
-                    onChange={(event) =>
-                      update({ width: event.target.value as "full" | "half" })
-                    }
-                    className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
-                  >
-                    <option value="full">Penuh</option>
-                    <option value="half">Setengah</option>
-                  </select>
-                </label>
+                {selected.width === "half" && (
+                  <label className="block">
+                    Lebar blok lama
+                    <select
+                      value={selected.width}
+                      onChange={(event) =>
+                        update({
+                          width: event.target.value as "full" | "half",
+                        })
+                      }
+                      className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
+                    >
+                      <option value="full">Penuh</option>
+                      <option value="half">Setengah</option>
+                    </select>
+                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                      Blok baru selalu selebar halaman. Pilih Penuh agar blok
+                      ini mengikuti susunan yang sama.
+                    </span>
+                  </label>
+                )}
               </fieldset>
+              {(selected.type === "rich_text" ||
+                selected.type === "heading") && (
+                <fieldset className="space-y-2">
+                  <legend className="font-semibold">Gaya teks</legend>
+                  <div className="flex gap-2">
+                    <ToggleButton
+                      pressed={selected.type === "heading"}
+                      onClick={() =>
+                        selected.type === "rich_text" &&
+                        replaceSelected({
+                          id: selected.id,
+                          type: "heading",
+                          text: selected.text.trim() || "Judul bagian",
+                          level: "h2",
+                          isBold: true,
+                          isItalic: selected.isItalic ?? false,
+                          textAlign: selected.textAlign ?? "left",
+                          width: selected.width,
+                          isVisible: selected.isVisible,
+                        })
+                      }
+                    >
+                      Judul
+                    </ToggleButton>
+                    <ToggleButton
+                      pressed={selected.type === "rich_text"}
+                      onClick={() =>
+                        selected.type === "heading" &&
+                        replaceSelected({
+                          id: selected.id,
+                          type: "rich_text",
+                          text: selected.text,
+                          isItalic: selected.isItalic,
+                          textAlign: selected.textAlign,
+                          width: selected.width,
+                          isVisible: selected.isVisible,
+                        })
+                      }
+                    >
+                      Paragraf
+                    </ToggleButton>
+                  </div>
+                </fieldset>
+              )}
               {selected.type === "rich_text" && (
                 <>
                   <Editor
@@ -1219,37 +1353,6 @@ export function BranchPageBuilder({
                     onChange={(text) => update({ text }, "heading")}
                     onBlur={endHistoryGroup}
                   />
-                  <label className="block">
-                    Level judul
-                    <select
-                      value={selected.level}
-                      onChange={(event) =>
-                        update(
-                          {
-                            level: event.target.value as Extract<
-                              PageBuilderBlock,
-                              { type: "heading" }
-                            >["level"],
-                          },
-                          "heading-level",
-                        )
-                      }
-                      className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
-                    >
-                      <option value="h1">H1</option>
-                      <option value="h2">H2</option>
-                      <option value="h3">H3</option>
-                      <option value="h4">H4</option>
-                      <option value="h5">H5</option>
-                      <option value="h6">H6</option>
-                    </select>
-                  </label>
-                  {selected.level === "h1" && (
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      Periksa pratinjau: bila Profil menampilkan nama, halaman
-                      sudah memiliki H1. Gunakan H2 untuk judul bagian.
-                    </p>
-                  )}
                   <TypographyEditor
                     key={selected.id}
                     typography={selected}
@@ -1354,18 +1457,42 @@ export function BranchPageBuilder({
                   </Link>
                 </>
               )}
+              {selected.type === "section" &&
+                sourceReferenceIssue(selected, catalog) && (
+                  <div className="border-t border-border pt-5">
+                    <p className="text-sm leading-6 text-destructive">
+                      {sourceReferenceIssue(selected, catalog)}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={activatingSection !== null}
+                      aria-busy={
+                        activatingSection === selected.sectionKey || undefined
+                      }
+                      onClick={() =>
+                        activateSection(selected.sectionKey, false)
+                      }
+                      className="mt-3 min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                    >
+                      {activatingSection === selected.sectionKey
+                        ? "Mengaktifkan..."
+                        : "Aktifkan section"}
+                    </button>
+                  </div>
+                )}
               {selectedDataContext &&
                 selectedDataContext.actions.length > 0 && (
                   <div className="border-t border-border pt-5">
                     <p className="font-semibold">Data untuk blok ini</p>
-                    {sourceReferenceIssue(selected, catalog) && (
-                      <p
-                        role="alert"
-                        className="mt-2 text-sm leading-6 text-destructive"
-                      >
-                        {sourceReferenceIssue(selected, catalog)}
-                      </p>
-                    )}
+                    {selected.type !== "section" &&
+                      sourceReferenceIssue(selected, catalog) && (
+                        <p
+                          role="alert"
+                          className="mt-2 text-sm leading-6 text-destructive"
+                        >
+                          {sourceReferenceIssue(selected, catalog)}
+                        </p>
+                      )}
                     <div className="mt-3 grid gap-2">
                       {selectedDataContext.actions.map((action) => (
                         <button
@@ -1393,10 +1520,6 @@ export function BranchPageBuilder({
             </p>
           )}
         </aside>
-
-        <div className="border-t border-border p-5 2xl:border-t-0 2xl:border-l">
-          {preview}
-        </div>
       </div>
       {sourceDataOpen && (
         <SourceDataDrawer
@@ -1408,6 +1531,13 @@ export function BranchPageBuilder({
           onAddToCanvas={addPageDataBlock}
           isOnCanvas={isPageDataBlockOnCanvas}
           onClose={closeSourceData}
+        />
+      )}
+      {libraryOpen && (
+        <BlockLibraryDialog
+          items={libraryItems}
+          onSelect={selectLibraryItem}
+          onClose={closeLibrary}
         />
       )}
       {message && (
@@ -2341,8 +2471,8 @@ function FormEditor({
         >
           <div className="space-y-6">
             <p className="text-sm leading-6 text-muted-foreground">
-              Perubahan disimpan otomatis ke draft. Terbitkan perubahan dari
-              Builder saat Form sudah siap ditampilkan publik.
+              Perubahan tersimpan otomatis dan langsung tayang. Form yang belum
+              lengkap tidak ditampilkan di halaman publik.
             </p>
             <fieldset className="space-y-3 border-y border-border py-4">
               <legend className="font-semibold">
@@ -3695,21 +3825,440 @@ function SpacerEditor({
   );
 }
 
-function BuilderButton({
-  label,
-  onClick,
-}: {
+type BlockIconName =
+  | "text"
+  | "whatsapp"
+  | "link"
+  | "logo"
+  | "profile"
+  | "banner"
+  | "image"
+  | "gallery"
+  | "faq"
+  | "reviews"
+  | "form"
+  | "divider"
+  | "footer"
+  | "plus";
+
+type BlockLibraryItem = {
+  key:
+    | "text"
+    | "whatsapp"
+    | "link"
+    | "image"
+    | "form"
+    | "spacer"
+    | SectionBlock["sectionKey"];
   label: string;
-  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  description: string;
+  icon: BlockIconName;
+  sectionKey?: SectionBlock["sectionKey"];
+  disabled?: boolean;
+};
+
+const blockLibrary: BlockLibraryItem[] = [
+  {
+    key: "text",
+    label: "Teks",
+    icon: "text",
+    description: "Judul atau paragraf.",
+  },
+  {
+    key: "whatsapp",
+    label: "Tombol WhatsApp",
+    icon: "whatsapp",
+    description: "Produk menuju WhatsApp cabang.",
+  },
+  {
+    key: "link",
+    label: "Tautan",
+    icon: "link",
+    description: "Tautan tambahan dan media sosial.",
+  },
+  {
+    key: "profile_logo",
+    sectionKey: "profile_logo",
+    label: "Logo",
+    icon: "logo",
+    description: "Logo bulat di atas profil.",
+  },
+  {
+    key: "brand_header",
+    sectionKey: "brand_header",
+    label: "Profil",
+    icon: "profile",
+    description: "Nama, judul, dan deskripsi cabang.",
+  },
+  {
+    key: "campaign_banner",
+    sectionKey: "campaign_banner",
+    label: "Banner",
+    icon: "banner",
+    description: "Konten unggulan yang sedang aktif.",
+  },
+  {
+    key: "image",
+    label: "Gambar",
+    icon: "image",
+    description: "Satu gambar unggahan.",
+  },
+  {
+    key: "gallery",
+    sectionKey: "gallery",
+    label: "Galeri",
+    icon: "gallery",
+    description: "Koleksi foto produk cabang.",
+  },
+  {
+    key: "faq",
+    sectionKey: "faq",
+    label: "FAQ",
+    icon: "faq",
+    description: "Tanya jawab yang dapat dibuka.",
+  },
+  {
+    key: "google_reviews",
+    sectionKey: "google_reviews",
+    label: "Ulasan Google",
+    icon: "reviews",
+    description: "Ulasan pelanggan pilihan.",
+  },
+  {
+    key: "form",
+    label: "Form",
+    icon: "form",
+    description: "Kumpulkan data lalu lanjut ke WhatsApp.",
+  },
+  {
+    key: "spacer",
+    label: "Pemisah",
+    icon: "divider",
+    description: "Jarak atau garis antarblok.",
+  },
+  {
+    key: "footer",
+    sectionKey: "footer",
+    label: "Footer",
+    icon: "footer",
+    description: "Informasi legal di akhir halaman.",
+  },
+];
+
+function BlockLibraryDialog({
+  items,
+  onSelect,
+  onClose,
+}: {
+  items: BlockLibraryItem[];
+  onSelect: (item: BlockLibraryItem) => void;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="block-library-title"
+      aria-describedby="block-library-description"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      className="kgj-admin-dialog m-auto max-h-[calc(100dvh-2rem)] w-[min(44rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border-0 bg-card p-0 text-foreground shadow-[0_24px_80px_-24px_rgba(40,33,28,0.5)] backdrop:bg-[rgba(40,33,28,0.6)]"
+    >
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-border bg-card px-6 py-4 sm:px-8">
+        <div>
+          <h2
+            id="block-library-title"
+            className="font-serif text-2xl font-bold"
+          >
+            Blok baru
+          </h2>
+          <p
+            id="block-library-description"
+            className="mt-1 text-sm text-muted-foreground"
+          >
+            Blok ditambahkan di akhir halaman.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground hover:bg-[var(--kgj-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2"
+          aria-label="Tutup dialog"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            className="size-5"
+          >
+            <path d="M5 5 19 19 M19 5 5 19" />
+          </svg>
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 px-6 py-6 sm:grid-cols-3 sm:px-8">
+        {items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            disabled={item.disabled}
+            aria-labelledby={`block-library-${item.key}-label`}
+            aria-describedby={`block-library-${item.key}-description`}
+            onClick={() => onSelect(item)}
+            className="group flex min-h-36 flex-col items-center justify-start gap-2 rounded-xl border border-border bg-background px-3 py-4 text-center transition-colors hover:border-[var(--kgj-accent)] hover:bg-[var(--kgj-accent-soft)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:bg-secondary disabled:hover:border-border"
+          >
+            <BlockIcon
+              name={item.icon}
+              className={`size-9 ${
+                item.disabled
+                  ? "text-muted-foreground"
+                  : "text-[var(--kgj-accent)]"
+              }`}
+            />
+            <span
+              id={`block-library-${item.key}-label`}
+              className="text-sm font-bold"
+            >
+              {item.label}
+            </span>
+            <span
+              id={`block-library-${item.key}-description`}
+              className="text-xs leading-5 text-muted-foreground"
+            >
+              {item.description}
+            </span>
+          </button>
+        ))}
+      </div>
+    </dialog>
+  );
+}
+
+const sectionCanvasDetails: Record<
+  SectionBlock["sectionKey"],
+  { icon: BlockIconName; detail: string }
+> = {
+  profile_logo: { icon: "logo", detail: "Logo profil cabang" },
+  brand_header: { icon: "profile", detail: "Nama, judul, dan deskripsi" },
+  campaign_banner: { icon: "banner", detail: "Konten unggulan aktif" },
+  gallery: { icon: "gallery", detail: "Galeri produk cabang" },
+  products: { icon: "text", detail: "Judul di atas tombol WhatsApp" },
+  google_reviews: { icon: "reviews", detail: "Ulasan Google pilihan" },
+  faq: { icon: "faq", detail: "Daftar tanya jawab" },
+  secondary_links: { icon: "text", detail: "Judul di atas tautan" },
+  social_links: { icon: "text", detail: "Judul di atas media sosial" },
+  footer: { icon: "footer", detail: "Informasi legal halaman" },
+};
+
+function textAlignClass(align: "left" | "center" | "right" | undefined) {
+  return align === "center"
+    ? "text-center"
+    : align === "right"
+      ? "text-right"
+      : "text-left";
+}
+
+function BlockCanvasPreview({
+  block,
+  catalog,
+}: {
+  block: PageBuilderBlock;
+  catalog: Catalog;
+}) {
+  switch (block.type) {
+    case "rich_text":
+      return (
+        <span
+          className={`line-clamp-3 block text-sm leading-6 whitespace-pre-line ${textAlignClass(block.textAlign)}`}
+        >
+          {block.text || "Teks masih kosong"}
+        </span>
+      );
+    case "heading":
+      return (
+        <span
+          className={`line-clamp-2 block font-serif text-lg leading-snug font-bold text-balance ${textAlignClass(block.textAlign)}`}
+        >
+          {block.text}
+        </span>
+      );
+    case "html":
+      return (
+        <span className="block text-sm text-muted-foreground">
+          Konten HTML lama, hanya dapat dibaca.
+        </span>
+      );
+    case "image":
+      return (
+        <span className="flex min-h-20 items-center justify-center gap-2 rounded-xl bg-secondary px-3 text-center text-sm text-muted-foreground">
+          <BlockIcon name="image" className="size-5 shrink-0" />
+          {block.path ? block.alt || "Gambar diunggah" : "Belum ada gambar"}
+        </span>
+      );
+    case "spacer": {
+      const spacing = block.spacingPx ?? legacySpacerPx(block.size);
+      return (
+        <span className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className={`flex-1 ${block.showDivider ? "h-px bg-foreground/40" : "border-t border-dashed border-border"}`}
+          />
+          {block.showDivider ? "Garis" : "Jarak"} {spacing} px
+          <span
+            aria-hidden="true"
+            className={`flex-1 ${block.showDivider ? "h-px bg-foreground/40" : "border-t border-dashed border-border"}`}
+          />
+        </span>
+      );
+    }
+    case "product_cta":
+      return (
+        <span
+          aria-hidden="true"
+          className="flex min-h-11 items-center gap-2 rounded-full bg-foreground px-4 text-sm font-bold text-background"
+        >
+          <BlockIcon name="whatsapp" className="size-5 shrink-0" />
+          <span className="truncate">{label(block, catalog)}</span>
+        </span>
+      );
+    case "link":
+      return (
+        <span
+          aria-hidden="true"
+          className="flex min-h-11 items-center justify-center rounded-full border border-border bg-background px-4 text-sm font-bold"
+        >
+          <span className="truncate">{label(block, catalog)}</span>
+        </span>
+      );
+    case "form":
+      return (
+        <span className="block rounded-xl bg-secondary px-3 py-2 text-sm">
+          <span className="block font-bold">Form</span>
+          <span className="block text-xs text-muted-foreground">
+            {block.fields.length} pertanyaan, lalu lanjut ke WhatsApp
+          </span>
+        </span>
+      );
+    case "section": {
+      const details = sectionCanvasDetails[block.sectionKey];
+      return (
+        <span className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-sm text-muted-foreground">
+          <BlockIcon
+            name={details.icon}
+            className="size-5 shrink-0 text-foreground"
+          />
+          {details.detail}
+        </span>
+      );
+    }
+  }
+}
+
+const blockIconPaths: Record<BlockIconName, ReactNode> = {
+  text: (
+    <path d="M3.5 19 8.5 5l5 14M5.4 14h6.2M15.5 19v-5a2.5 2.5 0 0 1 5 0v5M15.5 16.5h5" />
+  ),
+  whatsapp: (
+    <>
+      <path d="M4 20.5 5.4 16.4A8.5 8.5 0 1 1 8 19.2Z" />
+      <path d="M9.4 8.6c.3 2.9 3 5.6 5.9 5.9l1-1.3-1.9-1-1 .8a4.4 4.4 0 0 1-2.4-2.4l.8-1-1-1.9Z" />
+    </>
+  ),
+  link: (
+    <path d="M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" />
+  ),
+  logo: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="3.5" />
+    </>
+  ),
+  profile: (
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </>
+  ),
+  banner: (
+    <>
+      <rect x="5" y="3" width="14" height="18" rx="2" />
+      <path d="M5 16l4-4 3.5 3.5 2.5-2.5 4 4" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="10" r="1.5" />
+      <path d="M3 17l5-5 4 4 3-3 6 6" />
+    </>
+  ),
+  gallery: (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  faq: (
+    <>
+      <path d="M4 5h16v11H9.5L4 20Z" />
+      <path d="M10 9a2 2 0 1 1 2.6 1.9c-.4.1-.6.5-.6.9M12 13.6v.1" />
+    </>
+  ),
+  reviews: (
+    <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9Z" />
+  ),
+  form: (
+    <>
+      <rect x="4.5" y="3" width="15" height="18" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </>
+  ),
+  divider: <path d="M4 12h16M9 6.5l3-3 3 3M9 17.5l3 3 3-3" />,
+  footer: (
+    <>
+      <rect x="4.5" y="3" width="15" height="18" rx="2" />
+      <path d="M4.5 16h15" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+};
+
+function BlockIcon({
+  name,
+  className,
+}: {
+  name: BlockIconName;
+  className?: string;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="min-h-10 rounded-lg border border-border px-3 py-2 text-left font-medium transition-colors hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
     >
-      + {label}
-    </button>
+      {blockIconPaths[name]}
+    </svg>
   );
 }
 
@@ -3808,7 +4357,7 @@ function ImageBlockEditor({
         />
       </label>
       <p className="text-xs leading-5 text-muted-foreground">
-        Disarankan 1080 Ã— 1350 px (4:5). JPEG, PNG, atau WebP; maksimal 5 MB.
+        Disarankan 1080 × 1350 px (4:5). JPEG, PNG, atau WebP; maksimal 5 MB.
       </p>
       {selected ? (
         <div className="rounded-xl border border-border bg-background p-3">
@@ -3841,7 +4390,7 @@ function ImageBlockEditor({
           </p>
           <p className="text-xs text-muted-foreground">
             {selected.width && selected.height
-              ? `${selected.width} Ã— ${selected.height} px`
+              ? `${selected.width} × ${selected.height} px`
               : "Membaca dimensi..."}
           </p>
           {ratioDiffers ? (
@@ -4286,7 +4835,7 @@ function sourceReferenceIssue(block: PageBuilderBlock, catalog: Catalog) {
     block.type === "section" &&
     !catalog.sections.some((section) => section.sectionKey === block.sectionKey)
   )
-    return "Section tidak aktif. Atur data terkait.";
+    return "Section belum aktif. Pilih Aktifkan section.";
   return null;
 }
 
@@ -4327,7 +4876,6 @@ function pageDataToolLabel(tool: PageDataToolKey) {
   return (
     {
       identity: "Profil & logo",
-      sections: "tampilan & susunan halaman",
       campaigns: "konten unggulan",
       gallery: "galeri produk",
       cta: "CTA WhatsApp",
@@ -4347,6 +4895,9 @@ function label(block: PageBuilderBlock, catalog: Catalog) {
   if (block.type === "image") return "Gambar";
   if (block.type === "spacer") return "Pemisah & jarak";
   if (block.type === "section") {
+    if (block.sectionKey === "products") return "Judul daftar WhatsApp";
+    if (block.sectionKey === "secondary_links") return "Judul daftar tautan";
+    if (block.sectionKey === "social_links") return "Judul daftar media sosial";
     return (
       catalog.sections.find((item) => item.sectionKey === block.sectionKey)
         ?.label ?? "Section"

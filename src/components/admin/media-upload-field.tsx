@@ -5,7 +5,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/admin/admin-toast";
 import { FormDialog } from "@/components/admin/form-dialog";
-import { clearMediaOverride, uploadMedia } from "@/modules/admin/media/actions";
+import { copyTemplateLogo, uploadMedia } from "@/modules/admin/media/actions";
 import { maxImageBytes } from "@/modules/admin/media/validation";
 
 type MediaType = "site" | "branch" | "campaign";
@@ -74,8 +74,8 @@ export function MediaUploadField({
         </FormDialog>
         {previewUrl && entityType === "branch" ? (
           <FormDialog
-            title="Gunakan gambar bawaan"
-            triggerLabel="Gunakan gambar bawaan"
+            title="Gunakan logo template KGJ"
+            triggerLabel="Gunakan logo template KGJ"
           >
             <MediaOverrideResetForm
               entityType={entityType}
@@ -321,7 +321,7 @@ function MediaOverrideResetForm({
   entityType: "branch";
   entityId: string;
 }) {
-  const [state, action, pending] = useActionState(clearMediaOverride, {
+  const [state, action, pending] = useActionState(copyTemplateLogo, {
     ok: false,
     message: "",
   });
@@ -330,8 +330,8 @@ function MediaOverrideResetForm({
       <input type="hidden" name="entityType" value={entityType} />
       <input type="hidden" name="entityId" value={entityId} />
       <p className="text-sm leading-6 text-muted-foreground">
-        Gambar khusus tidak lagi dipakai. Halaman ini akan kembali mengikuti
-        gambar dari Standar &amp; Template KGJ.
+        Logo halaman ini diganti dengan salinan logo dari Standar &amp; Template
+        KGJ. Perubahan template nanti tidak mengubah halaman ini.
       </p>
       <FormFeedback state={state} pending={pending} />
       <button
@@ -340,7 +340,7 @@ function MediaOverrideResetForm({
         aria-busy={pending || undefined}
         className="min-h-11 rounded-full bg-primary px-5 font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-50"
       >
-        {pending ? "Menyimpan..." : "Ya, gunakan gambar bawaan"}
+        {pending ? "Menyimpan..." : "Ya, gunakan logo template"}
       </button>
     </form>
   );

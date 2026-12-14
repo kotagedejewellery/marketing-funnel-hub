@@ -14,9 +14,7 @@ export function getPageSourceSummary({
   reviewSource,
   reviews,
   faqs,
-  inheritsFaqs,
   activeLinkCount,
-  activeSectionCount,
 }: {
   now: Date;
   branchIsActive: boolean;
@@ -42,9 +40,7 @@ export function getPageSourceSummary({
     reviewTextId: string | null;
   }[];
   faqs: { isActive: boolean }[];
-  inheritsFaqs: boolean;
   activeLinkCount: number;
-  activeSectionCount: number;
 }): PageSourceSummaryItem[] {
   const eligibleCampaigns = campaigns.filter(
     (campaign) =>
@@ -69,7 +65,7 @@ export function getPageSourceSummary({
     {
       id: "profile",
       label: "Profil & logo",
-      detail: logoPath ? "Logo khusus tersedia" : "Ikuti standar KGJ",
+      detail: logoPath ? "Logo tersedia" : "Belum ada logo",
     },
     {
       id: "campaign",
@@ -98,7 +94,7 @@ export function getPageSourceSummary({
     {
       id: "faq",
       label: "FAQ",
-      detail: `${faqs.filter((item) => item.isActive).length} aktif${inheritsFaqs ? " · template" : ""}`,
+      detail: `${faqs.filter((item) => item.isActive).length} aktif`,
     },
     {
       id: "links",
@@ -106,11 +102,6 @@ export function getPageSourceSummary({
       detail: branchIsActive
         ? `${activeLinkCount} siap tampil`
         : "Cabang nonaktif",
-    },
-    {
-      id: "sections",
-      label: "Section halaman",
-      detail: `${activeSectionCount} aktif`,
     },
   ];
 }

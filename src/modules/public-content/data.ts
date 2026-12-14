@@ -21,12 +21,13 @@ import {
   siteSettings,
 } from "@/lib/db/schema";
 
-import { branchPageTitle } from "./branch-title";
 import { publicAssetUrl, publicHref, resolveWhatsappCta } from "./links";
 import { resolvePageBlocks } from "./page-blocks";
-import { resolveProfileVisibility } from "./profile-visibility";
 import { browserMetaTrackingConfig } from "@/modules/tracking/branch-meta-config";
-import { stripPageBuilderPrivateConfig } from "@/modules/page-builder/schema";
+import {
+  completePageBuilderBlocks,
+  stripPageBuilderPrivateConfig,
+} from "@/modules/page-builder/schema";
 
 const assetUrl = (path: string | null) =>
   publicAssetUrl(serverEnv.MEDIA_PUBLIC_BASE_URL, path);
@@ -135,18 +136,7 @@ async function loadScopedContent(
 ) {
   const db = getDatabase();
   const [site] = await db
-    .select({
-      siteName: siteSettings.siteName,
-      headline: siteSettings.headline,
-      introduction: siteSettings.introduction,
-      showProfileName: siteSettings.showProfileName,
-      showHeadline: siteSettings.showHeadline,
-      showIntroduction: siteSettings.showIntroduction,
-      logoPath: siteSettings.logoPath,
-      privacyUrl: siteSettings.privacyUrl,
-      defaultWhatsappMessage: siteSettings.defaultWhatsappMessage,
-      defaultCtaLabel: siteSettings.defaultCtaLabel,
-    })
+    .select({ privacyUrl: siteSettings.privacyUrl })
     .from(siteSettings)
     .limit(1);
 
@@ -304,13 +294,12 @@ async function loadScopedContent(
     db
       .select({
         id: faqs.id,
-        branchId: faqs.branchId,
         question: faqs.question,
         answer: faqs.answer,
         isActive: faqs.isActive,
       })
       .from(faqs)
-      .where(or(isNull(faqs.branchId), eq(faqs.branchId, branch.id)))
+      .where(eq(faqs.branchId, branch.id))
       .orderBy(asc(faqs.sortOrder), asc(faqs.id)),
     db
       .select({
@@ -343,20 +332,6 @@ async function loadScopedContent(
   ]);
 
   const campaign = eligibleCampaigns[0];
-  const sections =
-    activeSections.length === 0
-      ? await db
-          .select({
-            sectionKey: contentSections.sectionKey,
-            publicTitle: contentSections.publicTitle,
-            isActive: contentSections.isActive,
-            spacingAfter: contentSections.spacingAfter,
-            showDivider: contentSections.showDivider,
-          })
-          .from(contentSections)
-          .where(isNull(contentSections.branchId))
-          .orderBy(asc(contentSections.sortOrder), asc(contentSections.id))
-      : activeSections;
   const branchAssignments = new Map(
     activeBranches.map((assignment) => [assignment.productId, assignment]),
   );
@@ -367,8 +342,7 @@ async function loadScopedContent(
       const bOrder = branchAssignments.get(b.id)?.assignmentSortOrder ?? 0;
       return aOrder - bOrder || a.name.localeCompare(b.name);
     });
-  const scopedFaqs = pageFaqs.filter((faq) => faq.branchId === branch.id);
-  const visibleFaqs = (scopedFaqs.length ? scopedFaqs : pageFaqs)
+  const visibleFaqs = pageFaqs
     .filter((faq) => faq.isActive)
     .map(({ id, question, answer }) => ({ id, question, answer }));
   const reviewSource = reviewSourceRows[0];
@@ -404,7 +378,7 @@ async function loadScopedContent(
           }),
         )
     : [];
-  const publicSections = sections
+  const publicSections = activeSections
     .filter((section) => section.isActive)
     .map(({ sectionKey, publicTitle, spacingAfter, showDivider }) => ({
       sectionKey,
@@ -430,9 +404,7 @@ async function loadScopedContent(
             branch: item.name,
             assignmentLabel: item.assignmentLabel,
             branchLabel: item.branchLabel,
-            defaultLabel: site.defaultCtaLabel,
             assignmentMessage: item.assignmentMessage,
-            defaultMessage: site.defaultWhatsappMessage,
           });
           return {
             id: item.id,
@@ -479,23 +451,13 @@ async function loadScopedContent(
   return {
     mediaPublicBaseUrl: serverEnv.MEDIA_PUBLIC_BASE_URL,
     site: {
-      siteName:
-        branch.profileName || branchPageTitle(site.siteName, branch.name),
-      headline: branch.headline || site.headline,
-      introduction: branch.introduction || site.introduction,
-      showProfileName: resolveProfileVisibility(
-        branch.showProfileName,
-        site.showProfileName,
-      ),
-      showHeadline: resolveProfileVisibility(
-        branch.showHeadline,
-        site.showHeadline,
-      ),
-      showIntroduction: resolveProfileVisibility(
-        branch.showIntroduction,
-        site.showIntroduction,
-      ),
-      logoUrl: assetUrl(branch.logoPath || site.logoPath),
+      siteName: branch.profileName || branch.name,
+      headline: branch.headline,
+      introduction: branch.introduction,
+      showProfileName: branch.showProfileName ?? true,
+      showHeadline: branch.showHeadline ?? true,
+      showIntroduction: branch.showIntroduction ?? true,
+      logoUrl: assetUrl(branch.logoPath),
       privacyUrl: safeHref(site.privacyUrl),
     },
     campaign: campaign
@@ -531,11 +493,17 @@ async function loadScopedContent(
     blocks,
     tracking,
     pageBranch: { id: branch.id, name: branch.name, slug: branch.slug },
+    // Preview and public page both show only complete blocks, so the
+    // preview matches what visitors see.
     builderBlocks:
       builderLayouts[0]?.isPublished || useBuilderDraft
-        ? useBuilderDraft
-          ? builderLayouts[0]?.draftBlocks
-          : stripPageBuilderPrivateConfig(builderLayouts[0]?.publishedBlocks)
+        ? stripPageBuilderPrivateConfig(
+            completePageBuilderBlocks(
+              useBuilderDraft
+                ? builderLayouts[0]?.draftBlocks
+                : builderLayouts[0]?.publishedBlocks,
+            ),
+          )
         : null,
   };
 }

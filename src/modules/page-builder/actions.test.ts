@@ -25,8 +25,8 @@ vi.mock("@/lib/media/server", () => ({
 vi.mock("@/modules/admin/access", () => ({ requireAdmin: mocks.requireAdmin }));
 
 import {
-  publishPageBuilder,
-  savePageBuilderDraft,
+  discardUnpublishedBuilderDraft,
+  savePageBuilder,
   uploadPageBuilderImage,
 } from "./actions";
 
@@ -51,17 +51,15 @@ function databaseFor(productRows: unknown[]) {
     productRows,
     [{ sectionKey: "products" }],
   ];
-  const transaction = {
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-        onConflictDoNothing: vi.fn(() => ({
-          returning: vi.fn().mockResolvedValue([{ revision: 0 }]),
-        })),
-      })),
+  const values = vi.fn(() => ({
+    onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+    onConflictDoNothing: vi.fn(() => ({
+      returning: vi.fn().mockResolvedValue([{ revision: 0 }]),
     })),
-  };
+  }));
+  const transaction = { insert: vi.fn(() => ({ values })) };
   return {
+    values,
     select: vi.fn(() => readRows(rows.shift() ?? [])),
     transaction: vi.fn(async (callback) => callback(transaction)),
   };
@@ -76,7 +74,7 @@ describe("page builder actions", () => {
   it("allows a repeated active CTA reference for the same branch", async () => {
     mocks.getDatabase.mockReturnValue(databaseFor([{ id: assignmentId }]));
 
-    const result = await savePageBuilderDraft(branchId, [
+    const result = await savePageBuilder(branchId, [
       {
         id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
         type: "product_cta",
@@ -99,7 +97,7 @@ describe("page builder actions", () => {
   it("rejects a CTA assignment that is unavailable for the branch", async () => {
     mocks.getDatabase.mockReturnValue(databaseFor([]));
 
-    const result = await savePageBuilderDraft(branchId, [
+    const result = await savePageBuilder(branchId, [
       {
         id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
         type: "product_cta",
@@ -118,7 +116,7 @@ describe("page builder actions", () => {
   it("rejects a Meta configuration change by a non-technical admin", async () => {
     mocks.requireAdmin.mockResolvedValue({ id: "admin-1", role: "admin" });
     mocks.getDatabase.mockReturnValue(databaseFor([{ id: assignmentId }]));
-    const result = await savePageBuilderDraft(branchId, [
+    const result = await savePageBuilder(branchId, [
       {
         id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
         type: "form",
@@ -157,7 +155,7 @@ describe("page builder actions", () => {
       role: "technical_admin",
     });
     mocks.getDatabase.mockReturnValue(databaseFor([{ id: assignmentId }]));
-    const result = await savePageBuilderDraft(branchId, [
+    const result = await savePageBuilder(branchId, [
       {
         id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
         type: "form",
@@ -194,7 +192,7 @@ describe("page builder actions", () => {
     mocks.getDatabase.mockReturnValue(databaseFor([]));
 
     await expect(
-      savePageBuilderDraft(branchId, [
+      savePageBuilder(branchId, [
         {
           id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
           type: "image",
@@ -210,10 +208,11 @@ describe("page builder actions", () => {
     });
   });
 
-  it("allows publishing a form-only page", async () => {
-    mocks.getDatabase.mockReturnValue(databaseFor([{ id: assignmentId }]));
+  it("saves a form-only page and makes it live at once", async () => {
+    const database = databaseFor([{ id: assignmentId }]);
+    mocks.getDatabase.mockReturnValue(database);
 
-    const result = await publishPageBuilder(branchId, [
+    const result = await savePageBuilder(branchId, [
       {
         id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
         type: "form",
@@ -240,16 +239,55 @@ describe("page builder actions", () => {
     ]);
 
     expect(result).toMatchObject({ ok: true, revision: 0 });
+    expect(database.values).toHaveBeenCalledWith(
+      expect.objectContaining({ isPublished: true }),
+    );
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/pusat");
   });
 
-  it("requires at least one block before publishing", async () => {
+  it("keeps an empty canvas from replacing the live page", async () => {
     mocks.getDatabase.mockReturnValue(databaseFor([]));
 
-    await expect(publishPageBuilder(branchId, [])).resolves.toEqual({
+    await expect(savePageBuilder(branchId, [])).resolves.toEqual({
       ok: false,
-      message: "Tambahkan minimal satu blok sebelum menerbitkan.",
+      message: "Tambahkan minimal satu blok.",
     });
+  });
+
+  it("keeps the public version when Marketing discards an old draft", async () => {
+    const update = vi.fn(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() => ({
+          returning: vi.fn().mockResolvedValue([{ revision: 4 }]),
+        })),
+      })),
+    }));
+    const layoutQuery = {
+      from: () => layoutQuery,
+      innerJoin: () => layoutQuery,
+      where: () => layoutQuery,
+      limit: () =>
+        Promise.resolve([
+          {
+            slug: "pusat",
+            isPublished: true,
+            publishedBlocks: [],
+          },
+        ]),
+    };
+    const transaction = {
+      select: vi.fn(() => layoutQuery),
+      update,
+      insert: vi.fn(() => ({ values: vi.fn().mockResolvedValue(undefined) })),
+    };
+    mocks.getDatabase.mockReturnValue({
+      transaction: vi.fn(async (callback) => callback(transaction)),
+    });
+
+    await expect(
+      discardUnpublishedBuilderDraft(branchId, 3),
+    ).resolves.toMatchObject({ ok: true });
+    expect(update).toHaveBeenCalled();
   });
 
   it("uploads a validated image under the selected branch", async () => {
@@ -293,12 +331,9 @@ describe("page builder actions", () => {
     expect(insert).toHaveBeenCalled();
   });
 
-  it("saves an unfinished free block as a draft but rejects it at publication", async () => {
-    mocks.getDatabase
-      .mockReturnValueOnce(databaseFor([]))
-      .mockReturnValueOnce(databaseFor([]))
-      .mockReturnValueOnce(databaseFor([]))
-      .mockReturnValueOnce(databaseFor([]));
+  it("saves an unfinished free block live so the public page can hide it", async () => {
+    const database = databaseFor([]);
+    mocks.getDatabase.mockReturnValue(database);
     const blocks = [
       {
         id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
@@ -310,14 +345,15 @@ describe("page builder actions", () => {
       },
     ];
 
-    await expect(savePageBuilderDraft(branchId, blocks)).resolves.toMatchObject(
-      {
-        ok: true,
-      },
-    );
-    await expect(publishPageBuilder(branchId, blocks)).resolves.toEqual({
-      ok: false,
-      message: "Unggah gambar sebelum menerbitkan.",
+    await expect(savePageBuilder(branchId, blocks)).resolves.toMatchObject({
+      ok: true,
     });
+    expect(database.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draftBlocks: blocks,
+        publishedBlocks: blocks,
+        isPublished: true,
+      }),
+    );
   });
 });

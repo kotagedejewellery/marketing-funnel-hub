@@ -13,8 +13,9 @@ import { BranchPageBuilder } from "./branch-page-builder";
 import { useAddPageDataToCanvas } from "./page-data-manager-context";
 
 const actions = vi.hoisted(() => ({
-  publishPageBuilder: vi.fn(),
-  savePageBuilderDraft: vi.fn(),
+  activateBranchSection: vi.fn(),
+  discardUnpublishedBuilderDraft: vi.fn(),
+  savePageBuilder: vi.fn(),
   uploadPageBuilderImage: vi.fn(),
 }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -27,7 +28,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const emptyDataTools = {
   identity: null,
-  sections: null,
   campaigns: null,
   gallery: null,
   cta: null,
@@ -49,6 +49,16 @@ function AddCincinFromSource() {
     >
       Tambahkan Cincin ke kanvas
     </button>
+  );
+}
+
+function addFromLibrary(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Tambah blok" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "Blok baru" })).getByRole(
+      "button",
+      { name },
+    ),
   );
 }
 
@@ -93,11 +103,13 @@ describe("BranchPageBuilder", () => {
       />,
     );
     expect(
-      screen.getByText("Susunan awal belum disimpan sebagai draft"),
+      screen.getByText(
+        "Halaman publik memakai susunan lama sampai blok diubah",
+      ),
     ).toBeVisible();
   });
 
-  it("warns when published content refers to unavailable data", () => {
+  it("says which live block is hidden because its data is unavailable", () => {
     const blocks = [
       {
         id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
@@ -113,14 +125,15 @@ describe("BranchPageBuilder", () => {
         branchName="Pusat"
         initialRevision={1}
         initialBlocks={blocks}
-        publishedBlocks={blocks}
-        isPublished
         catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
         dataTools={emptyDataTools}
         preview={null}
       />,
     );
-    expect(screen.getByText(/Data blok tidak tersedia/)).toBeVisible();
+    expect(screen.getByText("Tersimpan dan tayang")).toBeVisible();
+    expect(
+      screen.getByText("1 blok belum tampil di halaman publik."),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: /Perbaiki/ })).toBeVisible();
   });
 
@@ -187,7 +200,7 @@ describe("BranchPageBuilder", () => {
   });
 
   it("keeps connected data controls inside the builder workspace", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Draft builder tersimpan.",
     });
@@ -226,7 +239,15 @@ describe("BranchPageBuilder", () => {
       screen.getByRole("heading", { name: "Builder Link Bio" }),
     ).toBeVisible();
     expect(screen.getByText("Kanvas halaman")).toBeVisible();
+    expect(screen.queryByText("Pratinjau tersimpan")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pratinjau" }));
     expect(screen.getByText("Pratinjau tersimpan")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pratinjau" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByText("Pratinjau tersimpan")).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getAllByRole("button", { name: "Semua data halaman" })[0],
@@ -290,12 +311,16 @@ describe("BranchPageBuilder", () => {
     expect(
       screen.queryByRole("button", { name: "+ Embed YouTube" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "+ Gambar" }));
+    addFromLibrary("Gambar");
     expect(screen.getByLabelText("Unggah gambar")).toHaveAttribute(
       "type",
       "file",
     );
-    expect(screen.getByText(/Disarankan 1080/)).toBeVisible();
+    expect(
+      screen.getByText(
+        "Disarankan 1080 × 1350 px (4:5). JPEG, PNG, atau WebP; maksimal 5 MB.",
+      ),
+    ).toBeVisible();
     expect(screen.queryByLabelText("URL gambar HTTPS")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Unggah gambar"), {
@@ -309,7 +334,7 @@ describe("BranchPageBuilder", () => {
   });
 
   it("saves a changed canvas automatically without a draft button", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Perubahan tersimpan otomatis.",
       revision: 1,
@@ -349,7 +374,7 @@ describe("BranchPageBuilder", () => {
 
     await waitFor(
       () =>
-        expect(actions.savePageBuilderDraft).toHaveBeenCalledWith(
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
           "branch-1",
           [
             expect.objectContaining({
@@ -639,7 +664,133 @@ describe("BranchPageBuilder", () => {
     expect(screen.getByText(/ID respons dibuat otomatis/i)).toBeInTheDocument();
   });
 
-  it("keeps CTA and links out of the block library", () => {
+  it("activates an inactive section when it is chosen from the block library", async () => {
+    actions.activateBranchSection.mockResolvedValue({
+      ok: true,
+      message: "Ulasan Google aktif di halaman.",
+    });
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    addFromLibrary("Ulasan Google");
+
+    await waitFor(() =>
+      expect(actions.activateBranchSection).toHaveBeenCalledWith(
+        "branch-1",
+        "google_reviews",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("listitem")).toHaveLength(1),
+    );
+    expect(router.refresh).toHaveBeenCalled();
+    expect(
+      screen.getByText("Ulasan Google aktif di halaman."),
+    ).toBeInTheDocument();
+  });
+
+  it("offers to activate a section block that is no longer active", async () => {
+    actions.activateBranchSection.mockResolvedValue({
+      ok: true,
+      message: "FAQ aktif di halaman.",
+    });
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d5",
+            type: "section",
+            sectionKey: "faq",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Aktifkan section" }));
+
+    await waitFor(() =>
+      expect(actions.activateBranchSection).toHaveBeenCalledWith(
+        "branch-1",
+        "faq",
+      ),
+    );
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("offers one Taplink-style block library without title-only list blocks", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[]}
+        catalog={{
+          sections: [
+            { sectionKey: "faq", label: "FAQ" },
+            { sectionKey: "products", label: "Tombol WhatsApp" },
+            { sectionKey: "secondary_links", label: "Tautan tambahan" },
+            { sectionKey: "social_links", label: "Media sosial" },
+          ],
+          products: [],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Tambah blok" }));
+    const library = screen.getByRole("dialog", { name: "Blok baru" });
+    for (const name of [
+      "Teks",
+      "Tombol WhatsApp",
+      "Tautan",
+      "Logo",
+      "Profil",
+      "Banner",
+      "Gambar",
+      "Galeri",
+      "FAQ",
+      "Ulasan Google",
+      "Form",
+      "Pemisah",
+      "Footer",
+    ]) {
+      expect(within(library).getByRole("button", { name })).toBeVisible();
+    }
+    expect(within(library).queryByText(/Judul daftar/)).toBeNull();
+    expect(
+      within(library).getByRole("button", { name: "Ulasan Google" }),
+    ).toBeEnabled();
+    expect(
+      within(library).getByRole("button", { name: "Ulasan Google" }),
+    ).toHaveAccessibleDescription(/Belum aktif/);
+
+    fireEvent.click(within(library).getByRole("button", { name: "FAQ" }));
+
+    expect(
+      screen.queryByRole("dialog", { name: "Blok baru" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("FAQ");
+  });
+
+  it("opens WhatsApp button management from the block library", () => {
     render(
       <BranchPageBuilder
         branchId="branch-1"
@@ -653,30 +804,32 @@ describe("BranchPageBuilder", () => {
               name: "Cincin",
               assignment: { id: "assignment-1" },
             },
-            {
-              id: "product-2",
-              name: "Kalung",
-              assignment: { id: "assignment-2" },
-            },
           ],
           links: [{ id: "link-1", label: "Katalog" }],
           sourceSummary: [],
         }}
-        dataTools={emptyDataTools}
+        dataTools={{
+          ...emptyDataTools,
+          cta: <AddCincinFromSource />,
+          links: <button type="button">Atur tautan & sosial</button>,
+        }}
         preview={null}
       />,
     );
 
+    addFromLibrary("Tombol WhatsApp");
     expect(
-      screen.queryByLabelText("Produk CTA WhatsApp"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Tautan halaman")).not.toBeInTheDocument();
+      screen.getByRole("heading", { name: "Atur CTA WhatsApp" }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tambahkan Cincin ke kanvas" }),
+    );
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Cincin");
+
+    addFromLibrary("Tautan");
     expect(
-      screen.queryByRole("button", { name: "Tambah Tombol WhatsApp" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getAllByRole("button", { name: "Semua data halaman" }),
-    ).toHaveLength(1);
+      screen.getByRole("heading", { name: "Atur tautan & sosial" }),
+    ).toBeVisible();
   });
 
   it("returns to the selected canvas block after adding data from its manager", async () => {
@@ -722,7 +875,7 @@ describe("BranchPageBuilder", () => {
         branchName="KGJ Pusat"
         initialBlocks={[]}
         catalog={{
-          sections: [{ sectionKey: "products", label: "Pilihan produk" }],
+          sections: [{ sectionKey: "faq", label: "Tanya jawab" }],
           products: [],
           links: [],
           sourceSummary: [],
@@ -732,16 +885,11 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    const addSection = screen.getByRole("button", {
-      name: "+ Judul daftar WhatsApp",
-    });
-    fireEvent.click(addSection);
-    fireEvent.click(addSection);
+    addFromLibrary("FAQ");
+    addFromLibrary("FAQ");
 
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(
-      screen.getByText("Pilihan produk sudah ada di kanvas."),
-    ).toBeVisible();
+    expect(screen.getByText("Tanya jawab sudah ada di kanvas.")).toBeVisible();
   });
 
   it("routes form setup to CTA management when this branch has no active CTA", () => {
@@ -759,7 +907,12 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Form (perlu CTA)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tambah blok" }));
+    const formTile = within(
+      screen.getByRole("dialog", { name: "Blok baru" }),
+    ).getByRole("button", { name: "Form" });
+    expect(formTile).toHaveAccessibleDescription(/Perlu Tombol WhatsApp aktif/);
+    fireEvent.click(formTile);
 
     expect(
       screen.getByRole("heading", { name: "Atur CTA WhatsApp" }),
@@ -767,7 +920,7 @@ describe("BranchPageBuilder", () => {
     expect(screen.queryByText("Konsultasi")).not.toBeInTheDocument();
   });
 
-  it("returns focus to Form setup after CTA management is closed", async () => {
+  it("returns focus to the block library trigger after CTA management is closed", async () => {
     render(
       <BranchPageBuilder
         branchId="branch-1"
@@ -782,17 +935,16 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    const formSetup = screen.getByRole("button", {
-      name: "+ Form (perlu CTA)",
-    });
-    fireEvent.click(formSetup);
+    addFromLibrary("Form");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
 
-    await waitFor(() => expect(formSetup).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Tambah blok" })).toHaveFocus(),
+    );
   });
 
   it("names the initial CTA chosen for a new form", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Perubahan tersimpan otomatis.",
       revision: 1,
@@ -819,7 +971,7 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Form" }));
+    addFromLibrary("Form");
 
     expect(
       screen.getByText(
@@ -855,7 +1007,7 @@ describe("BranchPageBuilder", () => {
     expect(screen.getByText("Deskripsi disembunyikan")).toBeVisible();
     await waitFor(
       () =>
-        expect(actions.savePageBuilderDraft).toHaveBeenLastCalledWith(
+        expect(actions.savePageBuilder).toHaveBeenLastCalledWith(
           "branch-1",
           [
             expect.objectContaining({
@@ -874,7 +1026,7 @@ describe("BranchPageBuilder", () => {
   });
 
   it("keeps advanced Form settings in one configuration dialog", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Perubahan tersimpan otomatis.",
       revision: 1,
@@ -902,7 +1054,7 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Form" }));
+    addFromLibrary("Form");
     expect(screen.queryByLabelText("Tujuan data")).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Atur konfigurasi Form" }),
@@ -981,7 +1133,7 @@ describe("BranchPageBuilder", () => {
 
     await waitFor(
       () =>
-        expect(actions.savePageBuilderDraft).toHaveBeenLastCalledWith(
+        expect(actions.savePageBuilder).toHaveBeenLastCalledWith(
           "branch-1",
           [
             expect.objectContaining({
@@ -1024,7 +1176,7 @@ describe("BranchPageBuilder", () => {
         preview={null}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "+ Form" }));
+    addFromLibrary("Form");
     fireEvent.click(
       screen.getByRole("button", { name: "Atur konfigurasi Form" }),
     );
@@ -1051,7 +1203,7 @@ describe("BranchPageBuilder", () => {
   });
 
   it("prepares form headers after selecting a sheet tab", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Perubahan tersimpan otomatis.",
       revision: 1,
@@ -1091,7 +1243,7 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Form" }));
+    addFromLibrary("Form");
     fireEvent.click(
       screen.getByRole("button", { name: "Atur konfigurasi Form" }),
     );
@@ -1245,16 +1397,22 @@ describe("BranchPageBuilder", () => {
     ).toBeVisible();
   });
 
-  it("adds a semantic heading block instead of exposing custom HTML", () => {
+  it("turns one Text block into a heading or paragraph without heading levels", async () => {
+    actions.savePageBuilder.mockResolvedValue({
+      ok: true,
+      message: "Perubahan tersimpan otomatis.",
+      revision: 1,
+    });
     render(
       <BranchPageBuilder
         branchId="branch-1"
         branchName="KGJ Pusat"
         initialBlocks={[
           {
-            id: "block-1",
+            id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
             type: "rich_text",
-            text: "Halo",
+            text: "Koleksi pernikahan",
+            textAlign: "center",
             width: "full",
             isVisible: true,
           },
@@ -1265,15 +1423,83 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
+    const style = screen.getByRole("group", { name: "Gaya teks" });
+    expect(
+      within(style).getByRole("button", { name: "Paragraf" }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Ukuran teks")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "+ Judul" }));
 
-    expect(screen.getByLabelText("Level judul")).toHaveValue("h2");
-    expect(screen.queryByRole("button", { name: "+ HTML kustom" })).toBeNull();
+    fireEvent.click(within(style).getByRole("button", { name: "Judul" }));
+
+    expect(screen.queryByLabelText("Ukuran teks")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Level judul")).not.toBeInTheDocument();
+    await waitFor(
+      () =>
+        expect(actions.savePageBuilder).toHaveBeenLastCalledWith(
+          "branch-1",
+          [
+            expect.objectContaining({
+              id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+              type: "heading",
+              text: "Koleksi pernikahan",
+              level: "h2",
+              textAlign: "center",
+            }),
+          ],
+          null,
+        ),
+      { timeout: 1_500 },
+    );
+
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Gaya teks" })).getByRole(
+        "button",
+        { name: "Paragraf" },
+      ),
+    );
+    expect(screen.getByLabelText("Ukuran teks")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "HTML kustom" })).toBeNull();
+  });
+
+  it("offers width only to return a legacy half-width block to full width", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "block-1",
+            type: "rich_text",
+            text: "Penuh",
+            width: "full",
+            isVisible: true,
+          },
+          {
+            id: "block-2",
+            type: "rich_text",
+            text: "Setengah",
+            width: "half",
+            isVisible: true,
+          },
+        ]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    expect(screen.queryByLabelText(/Lebar/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Teks.*Setengah/ }));
+    fireEvent.change(screen.getByLabelText(/Lebar/), {
+      target: { value: "full" },
+    });
+
+    expect(screen.queryByLabelText(/Lebar/)).not.toBeInTheDocument();
   });
 
   it("lets Marketing style a section title on its canvas block", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Perubahan tersimpan otomatis.",
     });
@@ -1320,7 +1546,7 @@ describe("BranchPageBuilder", () => {
 
     await waitFor(
       () =>
-        expect(actions.savePageBuilderDraft).toHaveBeenCalledWith(
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
           "branch-1",
           [
             expect.objectContaining({
@@ -1456,7 +1682,7 @@ describe("BranchPageBuilder", () => {
   });
 
   it("edits a legacy spacer with a precise vertical gap and divider", async () => {
-    actions.savePageBuilderDraft.mockResolvedValue({
+    actions.savePageBuilder.mockResolvedValue({
       ok: true,
       message: "Draft builder tersimpan.",
     });
@@ -1487,10 +1713,12 @@ describe("BranchPageBuilder", () => {
     fireEvent.click(screen.getByLabelText("Tampilkan garis pemisah"));
 
     expect(screen.getByText("37 px")).toBeVisible();
-    expect(screen.getByText("Perubahan akan tersimpan otomatis")).toBeVisible();
+    expect(
+      screen.getByText("Perubahan akan tersimpan dan tayang"),
+    ).toBeVisible();
     await waitFor(
       () =>
-        expect(actions.savePageBuilderDraft).toHaveBeenCalledWith(
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
           "branch-1",
           [expect.objectContaining({ spacingPx: 37, showDivider: true })],
           null,
@@ -1527,7 +1755,7 @@ describe("BranchPageBuilder", () => {
   });
 
   it("shows a recovery message after automatic saving fails", async () => {
-    actions.savePageBuilderDraft.mockRejectedValue(new Error("offline"));
+    actions.savePageBuilder.mockRejectedValue(new Error("offline"));
 
     render(
       <BranchPageBuilder
@@ -1540,7 +1768,7 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Teks" }));
+    addFromLibrary("Teks");
 
     expect(
       await screen.findByRole("button", { name: "Coba lagi" }),
@@ -1624,6 +1852,7 @@ describe("BranchPageBuilder", () => {
         preview={<Link href="/admin/branches">Keluar builder</Link>}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Pratinjau" }));
 
     fireEvent.change(screen.getByLabelText("Teks"), {
       target: { value: "Berubah" },
@@ -1676,7 +1905,7 @@ describe("BranchPageBuilder", () => {
     expect(logout.defaultPrevented).toBe(true);
   });
 
-  it("allows publishing a valid form-only page", () => {
+  it("shows a complete form-only page as live and asks for a privacy URL", () => {
     render(
       <BranchPageBuilder
         branchId="branch-1"
@@ -1724,15 +1953,10 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    expect(screen.getByText("Siap diterbitkan")).toBeVisible();
+    expect(screen.queryByText(/belum tampil di halaman publik/)).toBeNull();
     expect(
-      screen.getByText(
-        /Halaman tetap dapat diterbitkan tanpa CTA WhatsApp produk yang tampil/i,
-      ),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Terbitkan perubahan" }),
-    ).toBeEnabled();
+      screen.queryByRole("button", { name: "Terbitkan perubahan" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByText(
         /form dapat menyimpan data pengunjung\. tambahkan URL kebijakan privasi di/i,
@@ -1796,7 +2020,7 @@ describe("BranchPageBuilder", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("warns when a publishable page has no visible blocks", () => {
+  it("does not count a block Marketing hid as missing from the public page", () => {
     render(
       <BranchPageBuilder
         branchId="branch-1"
@@ -1816,16 +2040,15 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    expect(screen.getByText("Siap diterbitkan")).toBeVisible();
-    expect(
-      screen.getByText("Tidak ada blok yang tampil di halaman publik."),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Terbitkan perubahan" }),
-    ).toBeEnabled();
+    expect(screen.queryByText(/belum tampil di halaman publik/)).toBeNull();
   });
 
-  it("blocks saving when a block refers to data that is no longer active", () => {
+  it("keeps saving a block whose data is inactive and says it is hidden", async () => {
+    actions.savePageBuilder.mockResolvedValue({
+      ok: true,
+      message: "Tersimpan dan tayang.",
+      revision: 1,
+    });
     render(
       <BranchPageBuilder
         branchId="branch-1"
@@ -1845,16 +2068,16 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    expect(screen.getByText("Belum siap diterbitkan")).toBeVisible();
+    expect(
+      screen.getByText("1 blok belum tampil di halaman publik."),
+    ).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "CTA WhatsApp tidak aktif. Atur data terkait.",
     );
-    expect(
-      screen.queryByRole("button", { name: "Simpan draft" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Terbitkan perubahan" }),
-    ).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText("Tampilkan blok"));
+
+    await waitFor(() => expect(actions.savePageBuilder).toHaveBeenCalled());
   });
 
   it("identifies an unfinished image and opens its block settings", () => {
@@ -1885,11 +2108,10 @@ describe("BranchPageBuilder", () => {
         preview={null}
       />,
     );
-    expect(screen.getByText("Draft tersimpan otomatis")).toBeVisible();
-    expect(screen.getByText(/Unggah gambar sebelum menerbitkan/)).toBeVisible();
+    expect(screen.getByText("Tersimpan dan tayang")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Terbitkan perubahan" }),
-    ).toBeDisabled();
+      screen.getByText(/Unggah gambar agar blok tampil di halaman publik/),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Perbaiki Gambar" }));
     expect(screen.getByText("Sedang mengatur: Gambar")).toBeVisible();
     expect(
@@ -2003,7 +2225,7 @@ describe("BranchPageBuilder", () => {
     expect(screen.getByText(/Isi nama pertanyaan Form/)).toBeVisible();
   });
 
-  it("marks a valid visible WhatsApp CTA as ready to publish", () => {
+  it("reports no hidden block when a visible WhatsApp CTA is complete", () => {
     render(
       <BranchPageBuilder
         branchId="branch-1"
@@ -2034,6 +2256,96 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    expect(screen.getByText("Siap diterbitkan")).toBeVisible();
+    expect(screen.queryByText(/belum tampil di halaman publik/)).toBeNull();
+  });
+
+  it("publishes an old draft only after Marketing chooses to", async () => {
+    actions.savePageBuilder.mockResolvedValue({
+      ok: true,
+      message: "Tersimpan dan tayang.",
+      revision: 3,
+    });
+    const blocks = [
+      {
+        id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "rich_text" as const,
+        text: "Draft lama",
+        width: "full" as const,
+        isVisible: true,
+      },
+    ];
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialRevision={2}
+        initialBlocks={blocks}
+        hasUnpublishedDraft
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    const notice = screen.getByRole("region", { name: "Draft lama" });
+    expect(notice).toHaveTextContent(
+      "Halaman ini punya draft lama yang belum diterbitkan.",
+    );
+    expect(actions.savePageBuilder).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(notice).getByRole("button", { name: "Terbitkan draft lama" }),
+    );
+
+    await waitFor(() =>
+      expect(actions.savePageBuilder).toHaveBeenCalledWith(
+        "branch-1",
+        blocks,
+        2,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Draft lama" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps the public version when Marketing discards an old draft", async () => {
+    actions.discardUnpublishedBuilderDraft.mockResolvedValue({
+      ok: false,
+      conflict: true,
+      message: "Halaman telah diubah oleh editor lain. Muat versi terbaru.",
+    });
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialRevision={2}
+        initialBlocks={[
+          {
+            id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "rich_text",
+            text: "Draft lama",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        hasUnpublishedDraft
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Pakai versi publik" }));
+
+    await waitFor(() =>
+      expect(actions.discardUnpublishedBuilderDraft).toHaveBeenCalledWith(
+        "branch-1",
+        2,
+      ),
+    );
+    expect(actions.savePageBuilder).not.toHaveBeenCalled();
   });
 });

@@ -45,16 +45,14 @@ describe("getPageSourceSummary", () => {
         },
       ],
       faqs: [{ isActive: true }],
-      inheritsFaqs: true,
       activeLinkCount: 1,
-      activeSectionCount: 4,
     });
 
     expect(summary).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "campaign", detail: "1 siap tampil" }),
         expect.objectContaining({ id: "reviews", detail: "1 siap tampil" }),
-        expect.objectContaining({ id: "faq", detail: "1 aktif · template" }),
+        expect.objectContaining({ id: "faq", detail: "1 aktif" }),
       ]),
     );
   });

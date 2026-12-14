@@ -19,7 +19,7 @@ function readConfiguration() {
     fail("BOOTSTRAP_ADMIN_EMAIL harus berupa alamat email yang valid.");
   }
   if (!password || password.length < 12 || password.length > 128) {
-    fail("BOOTSTRAP_ADMIN_PASSWORD harus 12â€“128 karakter.");
+    fail("BOOTSTRAP_ADMIN_PASSWORD harus 12–128 karakter.");
   }
 
   let url;

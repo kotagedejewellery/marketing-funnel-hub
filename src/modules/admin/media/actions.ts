@@ -129,7 +129,9 @@ export async function uploadMedia(
   return { ok: true, message: "Gambar berhasil diunggah." };
 }
 
-export async function clearMediaOverride(
+// Copies the current Standar & Template KGJ logo into the branch. The branch
+// keeps this copy; later template changes do not reach it.
+export async function copyTemplateLogo(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
@@ -145,40 +147,44 @@ export async function clearMediaOverride(
   const db = getDatabase();
   const { entityId } = target.data;
 
-  const [existing] = await db
-    .select({
-      id: branches.id,
-      slug: branches.slug,
-      logoPath: branches.logoPath,
-    })
-    .from(branches)
-    .where(eq(branches.id, entityId))
-    .limit(1);
+  const [[existing], [site]] = await Promise.all([
+    db
+      .select({
+        id: branches.id,
+        slug: branches.slug,
+        logoPath: branches.logoPath,
+      })
+      .from(branches)
+      .where(eq(branches.id, entityId))
+      .limit(1),
+    db.select({ logoPath: siteSettings.logoPath }).from(siteSettings).limit(1),
+  ]);
   if (!existing) {
     return { ok: false, message: "Cabang tidak ditemukan." };
   }
-  if (!existing.logoPath) {
-    return { ok: true, message: "Logo sudah menggunakan gambar bawaan." };
+  const templateLogoPath = site?.logoPath ?? null;
+  if (existing.logoPath === templateLogoPath) {
+    return { ok: true, message: "Logo sudah sama dengan template KGJ." };
   }
 
   try {
     await db.transaction(async (tx) => {
       await tx
         .update(branches)
-        .set({ logoPath: null, updatedAt: new Date() })
+        .set({ logoPath: templateLogoPath, updatedAt: new Date() })
         .where(eq(branches.id, entityId));
       await tx.insert(auditLogs).values({
         adminId: profile.id,
         action: "update",
         entityType: "branches",
         entityId,
-        changes: { field: "logoPath", mode: "inherited" },
+        changes: { field: "logoPath", mode: "template_copy" },
       });
     });
   } catch {
     return {
       ok: false,
-      message: "Logo belum dapat dikembalikan ke gambar bawaan.",
+      message: "Logo template KGJ belum dapat dipakai. Coba lagi.",
     };
   }
 
@@ -186,6 +192,8 @@ export async function clearMediaOverride(
   revalidatePath(`/admin/branches/${entityId}/link-bio`);
   return {
     ok: true,
-    message: "Logo kembali mengikuti Standar & Template KGJ.",
+    message: templateLogoPath
+      ? "Logo template KGJ dipakai untuk halaman ini."
+      : "Template KGJ belum punya logo, jadi logo halaman ini dikosongkan.",
   };
 }

@@ -29,6 +29,11 @@ import { requireAdmin } from "@/modules/admin/access";
 import { pageBuilderBlocksSchema } from "@/modules/page-builder/schema";
 
 import { branchDeletionBlockReason } from "./deletion";
+import {
+  branchValuesFromTemplate,
+  copyTemplateRowsIntoBranch,
+  readTemplate,
+} from "./template-copy";
 import { branchDeleteSchema, branchIdSchema, branchSchema } from "./validation";
 
 type ActionState = {
@@ -101,6 +106,7 @@ export async function saveBranch(
   let savedId: string;
   try {
     savedId = await db.transaction(async (tx) => {
+      const template = await readTemplate(tx);
       if (input.id) {
         const [current] = await tx
           .select({ id: branches.id, sortOrder: branches.sortOrder })
@@ -112,6 +118,7 @@ export async function saveBranch(
           .update(branches)
           .set({
             ...values,
+            ctaLabel: values.ctaLabel ?? template.defaultCtaLabel,
             sortOrder: current.sortOrder,
             updatedAt: new Date(),
           })
@@ -130,18 +137,23 @@ export async function saveBranch(
         .from(branches);
       const createValues = {
         ...values,
+        ...branchValuesFromTemplate(template, values.name, values.ctaLabel),
         sortOrder: Number(lastOrder?.value ?? -1) + 1,
       };
       const [created] = await tx
         .insert(branches)
         .values(createValues)
         .returning({ id: branches.id });
+      const copied = await copyTemplateRowsIntoBranch(tx, created.id);
       await tx.insert(auditLogs).values({
         adminId: profile.id,
         action: "create",
         entityType: "branches",
         entityId: created.id,
-        changes: { fields: Object.keys(createValues) },
+        changes: {
+          fields: Object.keys(createValues),
+          templateCopy: copied,
+        },
       });
       return created.id;
     });

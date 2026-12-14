@@ -9,12 +9,11 @@ import {
   formSubmissions,
   productBranches,
   products,
-  siteSettings,
 } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server";
 import { resolveWhatsappCta } from "@/modules/public-content/links";
 import {
-  pageBuilderBlocksSchema,
+  completePageBuilderBlocks,
   type PageBuilderBlock,
 } from "@/modules/page-builder/schema";
 import {
@@ -128,14 +127,12 @@ export async function POST(
     .from(branchPageBuilderLayouts)
     .where(eq(branchPageBuilderLayouts.branchId, branch.id))
     .limit(1);
-  const parsed = layout?.isPublished
-    ? pageBuilderBlocksSchema.safeParse(layout.publishedBlocks)
+  const publicBlocks = layout?.isPublished
+    ? completePageBuilderBlocks(layout.publishedBlocks)
     : null;
-  const form = parsed?.success
-    ? parsed.data.find(
-        (
-          block,
-        ): block is Extract<(typeof parsed.data)[number], { type: "form" }> =>
+  const form = publicBlocks
+    ? publicBlocks.find(
+        (block): block is Extract<PageBuilderBlock, { type: "form" }> =>
           block.type === "form" && block.id === formId && block.isVisible,
       )
     : null;
@@ -166,15 +163,6 @@ export async function POST(
     .limit(1);
   if (!assignment)
     return error(422, "CTA_UNAVAILABLE", "CTA WhatsApp tidak tersedia.");
-  const [site] = await db
-    .select({
-      defaultCtaLabel: siteSettings.defaultCtaLabel,
-      defaultWhatsappMessage: siteSettings.defaultWhatsappMessage,
-    })
-    .from(siteSettings)
-    .limit(1);
-  if (!site) return error(503, "FORM_UNAVAILABLE", "Form belum siap.");
-
   const continuationToken = createFormContinuationToken();
   const identity = identitySummary(form, values);
   const metaTracking = form.metaEventName
@@ -272,9 +260,7 @@ export async function POST(
     branch: branch.name,
     assignmentLabel: assignment.ctaLabel,
     branchLabel: branch.ctaLabel,
-    defaultLabel: site.defaultCtaLabel,
     assignmentMessage: assignment.message,
-    defaultMessage: site.defaultWhatsappMessage,
   });
   return Response.json(
     {

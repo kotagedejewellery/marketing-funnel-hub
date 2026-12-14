@@ -28,7 +28,7 @@ import {
   hashFormContinuationToken,
 } from "@/modules/form-submissions/crypto";
 import { canSubmitForm } from "@/modules/form-submissions/rate-limit";
-import { pageBuilderBlocksSchema } from "@/modules/page-builder/schema";
+import { completePageBuilderBlocks } from "@/modules/page-builder/schema";
 
 export const runtime = "nodejs";
 
@@ -193,9 +193,9 @@ export async function POST(
         ),
       )
       .limit(1);
-    const blocks = pageBuilderBlocksSchema.safeParse(page?.blocks);
-    const form = blocks.success
-      ? blocks.data.find(
+    const blocks = completePageBuilderBlocks(page?.blocks);
+    const form = blocks
+      ? blocks.find(
           (block) =>
             block.type === "form" &&
             block.id === params.data.formId &&
