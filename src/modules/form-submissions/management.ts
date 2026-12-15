@@ -12,6 +12,8 @@ import {
   isNull,
   lt,
   or,
+  sql,
+  TransactionRollbackError,
   type SQL,
 } from "drizzle-orm";
 import * as z from "zod";
@@ -37,7 +39,10 @@ import {
   encryptFormValues,
   hashFormContactForSearch,
 } from "./crypto";
-import { isGoogleSheetsDeliveryRetryable } from "./delivery-state";
+import {
+  isGoogleSheetsDeliveryRetryable,
+  staleDeliveryMilliseconds,
+} from "./delivery-state";
 
 const pageSize = 50;
 const identityBackfillBatchSize = 100;
@@ -61,6 +66,9 @@ const searchSchema = z
     whatsappStatus: z
       .union([z.enum(["continued", "pending"]), z.literal("")])
       .optional(),
+    sheetsStatus: z
+      .union([z.literal("needs_review"), z.literal("")])
+      .optional(),
     cursor: z.string().min(1).max(256).optional(),
     page: z.coerce.number().int().positive().max(10_000).optional(),
   })
@@ -79,6 +87,8 @@ export type FormResponseFilters = {
   start: string | null;
   end: string | null;
   whatsappStatus: "continued" | "pending" | null;
+  /** `needs_review`: the Google Sheets copy failed, is uncertain, or stalled. */
+  sheetsStatus: "needs_review" | null;
   cursor: string | null;
   page: number;
 };
@@ -120,6 +130,7 @@ function filterInput(input: QueryInput) {
     start: firstValue(input.start),
     end: firstValue(input.end),
     whatsappStatus: firstValue(input.whatsappStatus),
+    sheetsStatus: firstValue(input.sheetsStatus),
     cursor: firstValue(input.cursor),
     page: firstValue(input.page),
   };
@@ -141,6 +152,7 @@ export function parseFormResponseFilters(
     start: value.start || null,
     end: value.end || null,
     whatsappStatus: value.whatsappStatus || null,
+    sheetsStatus: value.sheetsStatus || null,
     cursor: value.cursor || null,
     page: 1,
   };
@@ -191,7 +203,37 @@ function conditions(filters: FormResponseFilters) {
     result.push(isNotNull(formSubmissions.whatsappContinuedAt));
   if (filters.whatsappStatus === "pending")
     result.push(isNull(formSubmissions.whatsappContinuedAt));
+  if (filters.sheetsStatus === "needs_review")
+    result.push(needsGoogleSheetsReview);
   return result;
+}
+
+/**
+ * A response whose Google Sheets copy needs an admin: it failed, its result is
+ * uncertain, or it stalled (never ran after the response, or an attempt hung).
+ */
+const needsGoogleSheetsReview = sql`exists (
+  select 1 from ${formSubmissionDeliveries}
+  where ${formSubmissionDeliveries.submissionId} = ${formSubmissions.id}
+    and ${formSubmissionDeliveries.provider} = 'google_sheets'
+    and (
+      ${formSubmissionDeliveries.status} in ('failed', 'unknown')
+      or (${formSubmissionDeliveries.status} = 'pending'
+        and ${formSubmissionDeliveries.createdAt} < now() - interval '15 minutes')
+      or (${formSubmissionDeliveries.status} = 'delivering'
+        and ${formSubmissionDeliveries.lastAttemptAt}
+          < now() - make_interval(secs => ${staleDeliveryMilliseconds / 1000}))
+    )
+)`;
+
+/** How many responses need a Google Sheets review, for navigation badges. */
+export async function countFormResponsesNeedingSheetsReview() {
+  await requireAdmin();
+  const [row] = await getDatabase()
+    .select({ value: count() })
+    .from(formSubmissions)
+    .where(needsGoogleSheetsReview);
+  return row?.value ?? 0;
 }
 
 async function responseRows(
@@ -477,6 +519,43 @@ export async function getFormResponseDetail(id: string) {
   } catch {
     return { id: row.id, title: row.formTitle, decryptable: false, values: [] };
   }
+}
+
+export const formResponseDeleteLimit = 50;
+
+/**
+ * Permanently deletes test, spam, or customer-requested responses. All or
+ * nothing: if any selected response is already gone, nothing is deleted.
+ * Their Google Sheets delivery status cascades; rows already appended to a
+ * spreadsheet stay there. The audit records who deleted which ids, never the
+ * answers.
+ */
+export async function deleteFormResponses(ids: string[]) {
+  const profile = await requireAdmin();
+  const uniqueIds = [...new Set(ids)];
+  return getDatabase()
+    .transaction(async (tx) => {
+      const deleted = await tx
+        .delete(formSubmissions)
+        .where(inArray(formSubmissions.id, uniqueIds))
+        .returning({ id: formSubmissions.id });
+      if (deleted.length !== uniqueIds.length) {
+        tx.rollback();
+      }
+      await tx.insert(auditLogs).values({
+        adminId: profile.id,
+        action: "delete",
+        entityType: "form_submissions",
+        entityId: uniqueIds.length === 1 ? uniqueIds[0] : null,
+        changes: { deletedCount: deleted.length, ids: uniqueIds },
+      });
+      return { ok: true as const, deleted: deleted.length };
+    })
+    .catch((error: unknown) => {
+      if (error instanceof TransactionRollbackError)
+        return { ok: false as const, code: "not_found" };
+      throw error;
+    });
 }
 
 const identityBackfillSchema = z.object({

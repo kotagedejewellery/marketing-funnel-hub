@@ -10,14 +10,14 @@ export default async function AdminLoginPage() {
   return (
     <main className="kgj-admin grid min-h-dvh text-foreground lg:grid-cols-2">
       <section className="flex flex-col justify-between border-b border-border bg-secondary px-6 py-8 sm:px-10 lg:border-r lg:border-b-0 lg:px-16 lg:py-12">
-        <p className="text-xs font-semibold tracking-[0.2em] text-[var(--kgj-accent)] uppercase">
-          Kotagede Jewellery
+        <p className="font-serif text-xl font-bold">
+          Kotagede Jewellery{" "}
+          <span className="font-sans text-sm font-semibold text-muted-foreground">
+            CMS Link Bio
+          </span>
         </p>
         <div className="hidden max-w-lg py-12 lg:block">
-          <p className="text-xs font-semibold tracking-[0.2em] text-[var(--kgj-accent)] uppercase">
-            Ruang kerja konten
-          </p>
-          <p className="mt-5 font-serif text-5xl leading-tight">
+          <p className="font-serif text-5xl leading-tight font-bold tracking-[-0.02em] text-balance">
             Kelola cerita, produk, dan tujuan konsultasi dalam satu tempat.
           </p>
         </div>
@@ -27,10 +27,7 @@ export default async function AdminLoginPage() {
       </section>
       <section className="flex items-center justify-center px-5 py-12 sm:px-10 lg:px-16">
         <div className="w-full max-w-md">
-          <p className="text-xs font-semibold tracking-[0.18em] text-[var(--kgj-accent)] uppercase">
-            Admin CMS
-          </p>
-          <h1 className="mt-4 font-serif text-4xl leading-tight sm:text-5xl">
+          <h1 className="font-serif text-4xl leading-tight font-bold tracking-[-0.02em] sm:text-5xl">
             Selamat datang kembali.
           </h1>
           <p className="mt-4 leading-7 text-muted-foreground">

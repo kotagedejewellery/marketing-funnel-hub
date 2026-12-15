@@ -1,17 +1,38 @@
 import "server-only";
 
-import { and, count, desc, eq, ne } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  ne,
+  sql,
+  type AnyColumn,
+} from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
 import {
+  adminProfiles,
   auditLogs,
   branches,
+  events,
+  formSubmissions,
   productBranches,
   products,
   siteSettings,
 } from "@/lib/db/schema";
+import { countFormResponsesNeedingSheetsReview } from "@/modules/form-submissions/management";
 
 import { requireAdmin } from "./access";
+import {
+  eventNames,
+  resolveAnalyticsDateRange,
+  type EventTotals,
+} from "./tracking/data";
 
 type RecentChange = {
   id: string;
@@ -45,11 +66,52 @@ export function collapseRepeatedChanges<T extends RecentChange>(
   return collapsed;
 }
 
+/** Audit entity types whose `entityId` is the branch the change belongs to. */
+const branchEntityTypes = [
+  "branches",
+  "branch_page",
+  "branch_page_builder",
+  "branch_meta_tracking_configs",
+];
+
+type WeekTotals = EventTotals & { responses: number };
+
+function emptyWeek(): WeekTotals {
+  return { PageView: 0, Contact: 0, LinkClick: 0, responses: 0 };
+}
+
 export async function getAdminDashboard() {
-  await requireAdmin();
+  const profile = await requireAdmin();
   const db = getDatabase();
-  const [site, buttonCount, branchCount, recentChanges] = await Promise.all([
-    db.select({ siteName: siteSettings.siteName }).from(siteSettings).limit(1),
+  // The same "7 hari terakhir" window Analytics uses, so the numbers match.
+  const week = resolveAnalyticsDateRange({
+    range: "7",
+    start: null,
+    end: null,
+  });
+  const previousStart = new Date(
+    week.start.getTime() - (week.endExclusive.getTime() - week.start.getTime()),
+  );
+  const period = (column: AnyColumn) =>
+    sql<
+      "current" | "previous"
+    >`case when ${column} >= ${week.start.toISOString()}::timestamptz then 'current' else 'previous' end`;
+  const eventPeriod = period(events.eventTime);
+  const responsePeriod = period(formSubmissions.submittedAt);
+  const [
+    settings,
+    buttonCount,
+    pageRows,
+    contactRows,
+    eventRows,
+    responseRows,
+    sheetsReview,
+    recentChanges,
+  ] = await Promise.all([
+    db
+      .select({ defaultLinkBioBranchId: siteSettings.defaultLinkBioBranchId })
+      .from(siteSettings)
+      .limit(1),
     db
       .select({ value: count() })
       .from(productBranches)
@@ -63,9 +125,56 @@ export async function getAdminDashboard() {
         ),
       ),
     db
-      .select({ value: count() })
+      .select({
+        id: branches.id,
+        name: branches.name,
+        slug: branches.slug,
+        isActive: branches.isActive,
+      })
       .from(branches)
-      .where(eq(branches.isActive, true)),
+      .orderBy(asc(branches.sortOrder), asc(branches.name)),
+    db
+      .select({ branchId: events.branchId, value: count() })
+      .from(events)
+      .where(
+        and(
+          eq(events.eventName, "Contact"),
+          gte(events.eventTime, week.start),
+          lt(events.eventTime, week.endExclusive),
+        ),
+      )
+      .groupBy(events.branchId),
+    db
+      .select({
+        eventName: events.eventName,
+        period: eventPeriod,
+        value: count(),
+      })
+      .from(events)
+      .where(
+        and(
+          inArray(events.eventName, [...eventNames]),
+          gte(events.eventTime, previousStart),
+          lt(events.eventTime, week.endExclusive),
+        ),
+      )
+      .groupBy(
+        events.eventName,
+        // By position: the period's date is a bound parameter, so repeating
+        // the expression would not match the selected column.
+        sql`2`,
+      ),
+    db
+      .select({ period: responsePeriod, value: count() })
+      .from(formSubmissions)
+      .where(
+        and(
+          gte(formSubmissions.submittedAt, previousStart),
+          lt(formSubmissions.submittedAt, week.endExclusive),
+        ),
+      )
+      .groupBy(sql`1`),
+    countFormResponsesNeedingSheetsReview(),
     db
       .select({
         id: auditLogs.id,
@@ -73,18 +182,56 @@ export async function getAdminDashboard() {
         entityType: auditLogs.entityType,
         entityId: auditLogs.entityId,
         createdAt: auditLogs.createdAt,
+        adminName: adminProfiles.displayName,
+        branchId: branches.id,
+        branchName: branches.name,
       })
       .from(auditLogs)
+      .leftJoin(adminProfiles, eq(auditLogs.adminId, adminProfiles.id))
+      .leftJoin(
+        branches,
+        and(
+          eq(auditLogs.entityId, branches.id),
+          inArray(auditLogs.entityType, branchEntityTypes),
+        ),
+      )
       // Opening a form response is an access record, not a content change.
       .where(ne(auditLogs.action, "view"))
       .orderBy(desc(auditLogs.createdAt))
       .limit(50),
   ]);
 
+  const totals = { current: emptyWeek(), previous: emptyWeek() };
+  for (const row of eventRows) {
+    const eventName = eventNames.find((name) => name === row.eventName);
+    if (eventName) totals[row.period][eventName] += row.value;
+  }
+  for (const row of responseRows) totals[row.period].responses += row.value;
+  const contactsByBranch = new Map(
+    contactRows.map((row) => [row.branchId, row.value]),
+  );
+  const defaultLinkBioBranchId = settings[0]?.defaultLinkBioBranchId ?? null;
+  const pages = pageRows.map((page) => ({
+    ...page,
+    isDefault: page.id === defaultLinkBioBranchId,
+    contacts: contactsByBranch.get(page.id) ?? 0,
+  }));
+
   return {
-    siteName: site[0]?.siteName ?? null,
+    adminName: profile.displayName || "Admin",
+    week: {
+      label: week.label,
+      startDate: week.startDate,
+      endDate: week.endDate,
+      ...totals,
+    },
+    attention: {
+      sheetsReview,
+      inactivePages: pages.filter((page) => !page.isActive).length,
+      homePageMissing: !pages.some((page) => page.isDefault && page.isActive),
+    },
+    pages,
     activeWhatsappButtons: buttonCount[0]?.value ?? 0,
-    activeBranches: branchCount[0]?.value ?? 0,
     recentChanges: collapseRepeatedChanges(recentChanges, 5),
   };
 }

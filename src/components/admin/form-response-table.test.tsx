@@ -566,4 +566,164 @@ describe("FormResponseTable", () => {
       ),
     ).toBeVisible();
   });
+
+  describe("deleting test or unwanted responses", () => {
+    const firstId = "0c6b5a8d-c36b-43d6-a183-876aaea89eb1";
+    const secondId = "1c6b5a8d-c36b-43d6-a183-876aaea89eb1";
+
+    function renderTwoResponses() {
+      render(
+        <FormResponseTable
+          filters={{
+            branchId: null,
+            formId: null,
+            productBranchId: null,
+            start: null,
+            end: null,
+            whatsappStatus: null,
+            page: 1,
+          }}
+          total={2}
+          summary={{ submitted: 2, continued: 0 }}
+          rows={[firstId, secondId].map((id, index) => ({
+            id,
+            submittedAt: new Date("2026-11-17T00:00:00Z"),
+            whatsappContinuedAt: null,
+            formTitle: "Konsultasi",
+            branchName: "KGJ Pusat",
+            productName: "Cincin",
+            identity: { name: `Uji ${index + 1}`, contact: null },
+            googleSheetsStatus: null,
+          }))}
+          branches={[]}
+          forms={[]}
+          products={[]}
+          filterError={false}
+        />,
+      );
+    }
+
+    beforeEach(() => {
+      HTMLDialogElement.prototype.close = function close() {
+        this.removeAttribute("open");
+        this.dispatchEvent(new Event("close"));
+      };
+    });
+
+    it("deletes every selected response on this page only after confirmation", async () => {
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ ok: true, deleted: 2 })),
+        );
+      renderTwoResponses();
+
+      expect(
+        screen.queryByRole("button", { name: /Hapus terpilih/ }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "Pilih semua respons di halaman ini",
+        }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hapus terpilih (2)" }),
+      );
+
+      expect(
+        await screen.findByRole("heading", {
+          name: "Hapus permanen 2 respons?",
+        }),
+      ).toBeVisible();
+      expect(global.fetch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Hapus 2 respons" }));
+
+      await waitFor(() =>
+        expect(global.fetch).toHaveBeenCalledWith(
+          "/api/admin/form-responses/delete",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: [firstId, secondId] }),
+          },
+        ),
+      );
+      expect(
+        await screen.findByText("2 respons dihapus permanen."),
+      ).toBeVisible();
+      expect(router.refresh).toHaveBeenCalled();
+    });
+
+    it("cancels without deleting anything", async () => {
+      renderTwoResponses();
+
+      fireEvent.click(
+        screen.getAllByRole("checkbox", { name: "Pilih respons Uji 1" })[0],
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hapus terpilih (1)" }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Batal" }));
+
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it("deletes the response an admin is reading, for a customer's deletion request", async () => {
+      renderTwoResponses();
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Lihat data pengisi" })[0],
+      );
+      await screen.findByText("Nadia");
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ ok: true, deleted: 1 })),
+        );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hapus respons ini" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Hapus 1 respons" }),
+      );
+
+      await waitFor(() =>
+        expect(global.fetch).toHaveBeenCalledWith(
+          "/api/admin/form-responses/delete",
+          expect.objectContaining({
+            body: JSON.stringify({ ids: [firstId] }),
+          }),
+        ),
+      );
+      expect(
+        await screen.findByText("1 respons dihapus permanen."),
+      ).toBeVisible();
+    });
+
+    it("keeps the responses and says so when deletion fails", async () => {
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ ok: false }), { status: 409 }),
+        );
+      renderTwoResponses();
+
+      fireEvent.click(
+        screen.getAllByRole("checkbox", { name: "Pilih respons Uji 2" })[0],
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hapus terpilih (1)" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Hapus 1 respons" }),
+      );
+
+      expect(
+        await screen.findByText(
+          "Respons belum dihapus. Muat ulang halaman lalu coba lagi.",
+        ),
+      ).toBeVisible();
+      expect(router.refresh).not.toHaveBeenCalled();
+    });
+  });
 });

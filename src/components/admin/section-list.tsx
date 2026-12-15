@@ -27,11 +27,14 @@ export function SectionList({ sections }: { sections: Section[] }) {
 
   return (
     <section
-      className="mt-10 border border-border bg-card"
+      className="overflow-hidden rounded-2xl bg-card"
       aria-labelledby="section-order-heading"
     >
       <div className="border-b border-border px-5 py-5 sm:px-6">
-        <h2 id="section-order-heading" className="font-serif text-2xl">
+        <h2
+          id="section-order-heading"
+          className="font-serif text-2xl font-bold"
+        >
           Template susunan section
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">

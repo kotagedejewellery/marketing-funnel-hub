@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { TrackingAnalytics } from "@/modules/admin/tracking/data";
+import { PageHeader } from "@/components/admin/page-header";
 
 const dateTimeFormatter = new Intl.DateTimeFormat("id-ID", {
   dateStyle: "medium",
@@ -76,13 +77,10 @@ export function TrackingAnalyticsDashboard({
 
   return (
     <div>
-      <header className="max-w-3xl">
-        <h1 className="font-serif text-4xl sm:text-5xl">Analytics</h1>
-        <p className="mt-3 leading-7 text-muted-foreground">
-          Baca perjalanan pengunjung dari Link Bio hingga klik WhatsApp dengan
-          data event internal yang tersimpan.
-        </p>
-      </header>
+      <PageHeader
+        title="Analytics"
+        description="Baca perjalanan pengunjung dari Link Bio hingga klik WhatsApp dengan data event internal yang tersimpan."
+      />
 
       <FilterBar analytics={analytics} />
 
@@ -121,7 +119,7 @@ export function TrackingAnalyticsDashboard({
 
 function FilterBar({ analytics }: { analytics: TrackingAnalytics }) {
   return (
-    <section className="mt-8 rounded-2xl bg-[var(--kgj-accent-soft)] p-5 sm:p-6">
+    <section className="rounded-2xl bg-[var(--kgj-accent-soft)] p-5 sm:p-6">
       <form
         method="get"
         className="grid gap-4 lg:grid-cols-[minmax(11rem,0.7fr)_minmax(13rem,1fr)_minmax(10rem,0.7fr)_minmax(10rem,0.7fr)_auto] lg:items-end"
@@ -467,7 +465,7 @@ function TableHeading({
 }) {
   return (
     <div
-      className={`mt-6 grid gap-3 border-y border-border bg-secondary px-3 py-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase ${compact ? "grid-cols-[minmax(9rem,1fr)_7rem]" : "grid-cols-[minmax(8rem,1.4fr)_repeat(3,minmax(3.75rem,0.6fr))]"}`}
+      className={`mt-6 grid gap-3 border-y border-border bg-secondary px-3 py-3 text-sm font-semibold text-muted-foreground ${compact ? "grid-cols-[minmax(9rem,1fr)_7rem]" : "grid-cols-[minmax(8rem,1.4fr)_repeat(3,minmax(3.75rem,0.6fr))]"}`}
     >
       {columns.map((column) => (
         <span key={column}>{column}</span>
@@ -801,7 +799,7 @@ function EventTable({ analytics }: { analytics: TrackingAnalytics }) {
   return (
     <>
       <div className="mt-6 border border-border">
-        <div className="hidden grid-cols-[minmax(8rem,0.85fr)_minmax(8rem,0.8fr)_minmax(8rem,0.95fr)_minmax(12rem,1.4fr)] gap-5 border-b border-border bg-secondary px-6 py-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase lg:grid">
+        <div className="hidden grid-cols-[minmax(8rem,0.85fr)_minmax(8rem,0.8fr)_minmax(8rem,0.95fr)_minmax(12rem,1.4fr)] gap-5 border-b border-border bg-secondary px-6 py-3 text-sm font-semibold text-muted-foreground lg:grid">
           <span>Event / ID</span>
           <span>Waktu</span>
           <span>Produk / cabang</span>
@@ -909,7 +907,7 @@ function DetailCell({
 }) {
   return (
     <div className="min-w-0 text-sm">
-      <p className="mb-1 text-xs font-semibold text-muted-foreground uppercase lg:hidden">
+      <p className="mb-1 text-xs font-semibold text-muted-foreground lg:hidden">
         {label}
       </p>
       {children}

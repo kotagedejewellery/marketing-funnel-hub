@@ -97,6 +97,7 @@ describe("form response filters", () => {
       start: "2026-11-01",
       end: "2026-11-17",
       whatsappStatus: null,
+      sheetsStatus: null,
       cursor: null,
       page: 1,
     });
@@ -112,6 +113,7 @@ describe("form response filters", () => {
       start: null,
       end: null,
       whatsappStatus: null,
+      sheetsStatus: null,
       cursor: null,
       page: 1,
     });
@@ -124,6 +126,15 @@ describe("form response filters", () => {
     expect(
       parseFormResponseFilters({ start: "2026-11-18", end: "2026-11-17" }),
     ).toMatchObject({ start: null, end: null });
+  });
+
+  it("accepts the Google Sheets needs-review filter", () => {
+    expect(
+      parseFormResponseFilters({ sheetsStatus: "needs_review" }),
+    ).toMatchObject({ sheetsStatus: "needs_review" });
+    expect(parseFormResponseFilters({ sheetsStatus: "failed" })).toMatchObject({
+      sheetsStatus: null,
+    });
   });
 
   it("accepts the WhatsApp continuation status filter", () => {

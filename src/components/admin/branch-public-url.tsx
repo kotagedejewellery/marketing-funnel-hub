@@ -23,9 +23,9 @@ export function BranchPublicUrl({
   }
 
   return (
-    <div className="mt-2">
-      <p className="break-all text-sm text-muted-foreground">{url}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+    <div className="mt-1">
+      <div className="flex flex-wrap items-center gap-x-3 text-sm">
+        <span className="break-all text-muted-foreground">{url}</span>
         {isActive ? (
           <>
             <button
@@ -45,12 +45,12 @@ export function BranchPublicUrl({
             </a>
           </>
         ) : (
-          <span className="text-muted-foreground">
-            Aktifkan cabang sebelum membagikan URL ini.
+          <span className="py-3 text-muted-foreground">
+            Aktifkan halaman sebelum membagikan URL ini.
           </span>
         )}
       </div>
-      <p role="status" className="text-sm" aria-live="polite">
+      <p role="status" className="text-sm empty:hidden" aria-live="polite">
         {copyStatus}
       </p>
     </div>

@@ -1,102 +1,173 @@
 import Link from "next/link";
 
-import { BranchForm } from "@/components/admin/branch-form";
 import { BranchDeleteControl } from "@/components/admin/branch-delete-control";
+import { BranchForm } from "@/components/admin/branch-form";
 import { BranchPublicUrl } from "@/components/admin/branch-public-url";
 import { FormDialog } from "@/components/admin/form-dialog";
+import { PageHeader } from "@/components/admin/page-header";
 import { PageOrderControls } from "@/components/admin/page-order-controls";
+import { StatusBadge } from "@/components/admin/status-badge";
 import { serverEnv } from "@/lib/env/server";
 import { getAllBranches } from "@/modules/admin/branches/data";
+
+/** Search appears once the list is longer than a screen of rows. */
+const searchThreshold = 6;
 
 export default async function LinkBioPagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ create?: string }>;
+  searchParams: Promise<{ create?: string; q?: string }>;
 }) {
-  const { create } = await searchParams;
+  const { create, q } = await searchParams;
   const branches = await getAllBranches();
+  const query = (typeof q === "string" ? q : "").trim();
+  const needle = query.toLocaleLowerCase("id-ID");
+  const visible = needle
+    ? branches.filter((branch) =>
+        `${branch.name} ${branch.slug}`
+          .toLocaleLowerCase("id-ID")
+          .includes(needle),
+      )
+    : branches;
+  const activeCount = branches.filter((branch) => branch.isActive).length;
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-4xl">Halaman Link Bio</h1>
-          <p className="mt-3 text-muted-foreground">
-            Satu Link Bio untuk setiap cabang. Pilih cabang untuk mengatur
-            konten dan melihat pratinjaunya. Naik/Turun hanya mengatur urutan
-            daftar ini di CMS.
+      <PageHeader
+        title="Halaman Link Bio"
+        description="Satu halaman untuk setiap cabang. Pilih Kelola halaman untuk menyusun konten, galeri, dan tombol WhatsApp-nya."
+        actions={
+          <FormDialog
+            key={create === "1" ? "create-open" : "create-closed"}
+            title="Tambah Halaman Link Bio"
+            triggerLabel="Tambah Halaman Link Bio"
+            primary
+            initiallyOpen={create === "1"}
+          >
+            <BranchForm branch={null} />
+          </FormDialog>
+        }
+      />
+
+      {branches.length === 0 ? (
+        <section className="rounded-2xl bg-card p-6 sm:p-8">
+          <h2 className="font-serif text-2xl font-bold">
+            Belum ada Halaman Link Bio
+          </h2>
+          <p className="mt-2 max-w-[65ch] leading-7 text-muted-foreground">
+            Tambahkan halaman untuk membuat cabang, URL publik, dan kontennya.
           </p>
-        </div>
-        <FormDialog
-          key={create === "1" ? "create-open" : "create-closed"}
-          title="Tambah Halaman Link Bio"
-          triggerLabel="Tambah Halaman Link Bio"
-          primary
-          initiallyOpen={create === "1"}
-        >
-          <BranchForm branch={null} />
-        </FormDialog>
-      </div>
-      <ul className="mt-8 grid gap-4 xl:grid-cols-2">
-        {branches.map((branch, index) => (
-          <li key={branch.id} className="rounded-2xl bg-card p-6 sm:p-8">
-            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted-foreground">
-              Halaman cabang · {branch.isActive ? "Aktif" : "Nonaktif"}
-              {branch.isDefault && (
-                <span className="rounded-full bg-secondary px-3 py-1 text-xs font-bold text-foreground">
-                  Halaman utama (/)
-                </span>
-              )}
-            </p>
-            <h2 className="mt-2 font-serif text-2xl">{branch.name}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Konten halaman dan WhatsApp khusus cabang ini.
-            </p>
-            <BranchPublicUrl
-              url={new URL(
-                `/${branch.slug}`,
-                serverEnv.NEXT_PUBLIC_SITE_URL,
-              ).toString()}
-              isActive={branch.isActive}
-            />
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-4">
-                <Link
-                  href={`/admin/branches/${branch.id}/link-bio`}
-                  className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  Kelola halaman
-                </Link>
-                <Link
-                  href={`/admin/preview/link-bio/${branch.id}`}
-                  target="_blank"
-                  className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
-                >
-                  Pratinjau
-                </Link>
-                <BranchDeleteControl
-                  branchId={branch.id}
-                  slug={branch.slug}
-                  isActive={branch.isActive}
-                  blockedReason={branch.deletionBlockReason}
-                  canDeactivate={branch.canDeactivate}
-                />
-              </div>
-              <PageOrderControls
-                kind="branch"
-                id={branch.id}
-                index={index}
-                count={branches.length}
-              />
+        </section>
+      ) : (
+        <section aria-labelledby="pages-heading">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="pages-heading" className="font-semibold">
+                {branches.length} halaman · {activeCount} aktif
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Naik/Turun hanya mengatur urutan daftar ini di CMS.
+              </p>
             </div>
-          </li>
-        ))}
-      </ul>
-      {branches.length === 0 && (
-        <p className="mt-5 text-sm text-muted-foreground">
-          Belum ada Halaman Link Bio. Tambahkan halaman untuk membuat cabang,
-          URL publik, dan kontennya.
-        </p>
+            {branches.length > searchThreshold && (
+              <form method="get" role="search" className="flex gap-2">
+                <label className="sr-only" htmlFor="page-search">
+                  Cari halaman
+                </label>
+                <input
+                  id="page-search"
+                  name="q"
+                  defaultValue={query}
+                  placeholder="Cari nama atau URL"
+                  className="min-h-11 w-56 rounded-full border border-border bg-card px-4 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="min-h-11 rounded-full border border-border px-4 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  Cari
+                </button>
+              </form>
+            )}
+          </div>
+
+          {visible.length === 0 ? (
+            <p className="rounded-2xl bg-card p-6 text-muted-foreground">
+              Tidak ada halaman yang cocok dengan “{query}”.{" "}
+              <Link
+                href="/admin/link-bio"
+                className="font-semibold text-foreground underline underline-offset-4"
+              >
+                Tampilkan semua
+              </Link>
+            </p>
+          ) : (
+            <ul className="divide-y divide-border rounded-2xl bg-card">
+              {visible.map((branch) => (
+                <li
+                  key={branch.id}
+                  className="grid gap-x-6 gap-y-3 px-5 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
+                >
+                  <div className="min-w-0">
+                    <h3 className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/admin/branches/${branch.id}/link-bio`}
+                        className="font-serif text-xl font-bold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        {branch.name}
+                      </Link>
+                      <StatusBadge tone={branch.isActive ? "active" : "muted"}>
+                        {branch.isActive ? "Aktif" : "Nonaktif"}
+                      </StatusBadge>
+                      {branch.isDefault && (
+                        <StatusBadge tone="accent">
+                          Halaman utama (/)
+                        </StatusBadge>
+                      )}
+                    </h3>
+                    <BranchPublicUrl
+                      url={new URL(
+                        `/${branch.slug}`,
+                        serverEnv.NEXT_PUBLIC_SITE_URL,
+                      ).toString()}
+                      isActive={branch.isActive}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Link
+                      href={`/admin/branches/${branch.id}/link-bio`}
+                      className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                      Kelola halaman
+                    </Link>
+                    <Link
+                      href={`/admin/preview/link-bio/${branch.id}`}
+                      target="_blank"
+                      className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+                    >
+                      Pratinjau
+                    </Link>
+                    <BranchDeleteControl
+                      branchId={branch.id}
+                      slug={branch.slug}
+                      isActive={branch.isActive}
+                      blockedReason={branch.deletionBlockReason}
+                      canDeactivate={branch.canDeactivate}
+                    />
+                    {!needle && (
+                      <PageOrderControls
+                        kind="branch"
+                        id={branch.id}
+                        index={branches.indexOf(branch)}
+                        count={branches.length}
+                      />
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </div>
   );

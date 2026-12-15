@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { PageHeader } from "@/components/admin/page-header";
+import { StatusBadge } from "@/components/admin/status-badge";
 import { getAdminDashboard } from "@/modules/admin/dashboard";
 
 const actionLabels: Record<string, string> = {
@@ -21,7 +23,7 @@ const entityLabels: Record<string, string> = {
   content_sections: "Section halaman",
   campaigns: "Kampanye",
   products: "Jenis produk",
-  branches: "Cabang",
+  branches: "Halaman cabang",
   branch_page: "Profil halaman cabang",
   branch_page_builder: "Builder Link Bio",
   product_branches: "Tombol WhatsApp",
@@ -39,185 +41,298 @@ const entityLabels: Record<string, string> = {
   admin_profiles: "Profil admin",
 };
 
+const numberFormat = new Intl.NumberFormat("id-ID");
+const percentFormat = new Intl.NumberFormat("id-ID", {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+const timeFormat = new Intl.DateTimeFormat("id-ID", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Jakarta",
+});
+
+/** Compares this week with the previous one in words, never with a glyph. */
+function comparison(current: number, previous: number) {
+  if (!current && !previous) return "Belum ada data";
+  if (!previous) return "Belum ada data 7 hari sebelumnya";
+  const change = (current - previous) / previous;
+  if (Math.abs(change) < 0.005) return "Sama dengan 7 hari sebelumnya";
+  return `${change > 0 ? "Naik" : "Turun"} ${percentFormat.format(Math.abs(change))} dari 7 hari sebelumnya`;
+}
+
 export default async function AdminDashboardPage() {
   const dashboard = await getAdminDashboard();
+  const { current, previous } = dashboard.week;
+  const conversion = current.PageView
+    ? current.Contact / current.PageView
+    : null;
+  const previousConversion = previous.PageView
+    ? previous.Contact / previous.PageView
+    : null;
+  const metrics = [
+    {
+      label: "Link Bio dibuka",
+      value: numberFormat.format(current.PageView),
+      note: comparison(current.PageView, previous.PageView),
+    },
+    {
+      label: "Klik WhatsApp",
+      value: numberFormat.format(current.Contact),
+      note: comparison(current.Contact, previous.Contact),
+    },
+    {
+      label: "Rasio klik WhatsApp",
+      value: conversion === null ? "—" : percentFormat.format(conversion),
+      note:
+        conversion === null
+          ? "Belum ada kunjungan"
+          : previousConversion === null
+            ? "Belum ada data 7 hari sebelumnya"
+            : `7 hari sebelumnya ${percentFormat.format(previousConversion)}`,
+    },
+    {
+      label: "Respons Form",
+      value: numberFormat.format(current.responses),
+      note: comparison(current.responses, previous.responses),
+    },
+  ];
+  const attention = [
+    dashboard.attention.sheetsReview > 0 && {
+      href: "/admin/form-responses?sheetsStatus=needs_review",
+      title: `${numberFormat.format(dashboard.attention.sheetsReview)} respons belum tersalin ke Google Sheets`,
+      detail: "Respons aman di KGJ. Tinjau lalu coba kirim ulang.",
+    },
+    dashboard.attention.homePageMissing && {
+      href: "/admin/settings",
+      title: "Halaman utama (/) belum ditentukan",
+      detail: "Pilih halaman cabang aktif yang tampil di alamat utama.",
+    },
+    dashboard.attention.inactivePages > 0 && {
+      href: "/admin/link-bio",
+      title: `${numberFormat.format(dashboard.attention.inactivePages)} halaman nonaktif`,
+      detail: "Halaman ini tidak tampil untuk pengunjung.",
+    },
+  ].filter((item) => item !== false);
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-6">
-        <div>
-          <h1 className="font-serif text-4xl font-bold leading-tight sm:text-5xl">
-            Dashboard
-          </h1>
-          <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">
-            Kelola Link Bio tiap cabang dari satu CMS. Alamat utama (/)
-            menampilkan cabang yang dipilih di Standar &amp; Template KGJ.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-4">
+      <PageHeader
+        title="Dashboard"
+        description={`Selamat datang, ${dashboard.adminName}. Ringkasan Link Bio KGJ untuk 7 hari terakhir.`}
+        actions={
           <Link
             href="/admin/link-bio"
             className="inline-flex min-h-11 items-center rounded-full bg-[var(--kgj-dark)] px-5 text-sm font-bold text-[var(--primary-foreground)] transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none"
           >
             Kelola halaman Link Bio
           </Link>
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            Lihat Link Bio utama
-          </Link>
-        </div>
-      </div>
+        }
+      />
 
       <section
-        aria-label="Ringkasan konten"
-        className="mt-8 grid gap-4 md:grid-cols-6"
+        aria-labelledby="week-heading"
+        className="rounded-2xl bg-card p-6 sm:p-7"
       >
-        <Summary
-          href="/admin/settings"
-          label="Standar & Template KGJ"
-          value={dashboard.siteName ?? "Belum diatur"}
-          action="Kelola standar KGJ"
-          className="bg-[var(--kgj-dark)] text-[var(--primary-foreground)] md:col-span-6"
-          dark
-        />
-        <Summary
-          href="/admin/link-bio"
-          label="Halaman Link Bio aktif"
-          value={String(dashboard.activeBranches)}
-          action="Pilih halaman cabang"
-          className="bg-card md:col-span-3"
-          numeric
-        />
-        <Summary
-          href="/admin/link-bio"
-          label="Tombol WhatsApp aktif"
-          value={String(dashboard.activeWhatsappButtons)}
-          action="Kelola dari halaman cabang"
-          className="bg-card md:col-span-3"
-          numeric
-        />
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="week-heading" className="font-serif text-2xl font-bold">
+            7 hari terakhir
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {dashboard.week.label} · WIB ·{" "}
+            <Link
+              href="/admin/tracking?range=7"
+              className="font-semibold text-[var(--kgj-accent)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              Buka Analytics
+            </Link>
+          </p>
+        </div>
+        <dl className="mt-5 grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+          {metrics.map((metric) => (
+            <div key={metric.label} className="border-l border-border pl-4">
+              <dt className="text-sm font-semibold text-muted-foreground">
+                {metric.label}
+              </dt>
+              <dd className="mt-2 font-serif text-3xl font-bold tabular-nums">
+                {metric.value}
+              </dd>
+              <dd className="mt-1 text-sm text-muted-foreground">
+                {metric.note}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(16rem,0.8fr)]">
+      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)]">
         <section
-          aria-labelledby="recent-changes"
-          className="min-w-0 rounded-2xl bg-card p-6 sm:p-8"
+          aria-labelledby="attention-heading"
+          className="rounded-2xl bg-[var(--kgj-accent-soft)] p-6 sm:p-7 xl:order-2 xl:self-start"
         >
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="recent-changes" className="font-serif text-3xl font-bold">
-                Perubahan terbaru
-              </h2>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Lima perubahan terakhir
-            </p>
-          </div>
-          {dashboard.recentChanges.length === 0 ? (
-            <p className="mt-5 border-t border-border py-8 text-muted-foreground">
-              Belum ada perubahan tercatat. Aktivitas pengelolaan akan muncul di
-              sini.
+          <h2 id="attention-heading" className="font-serif text-2xl font-bold">
+            Perlu perhatian
+          </h2>
+          {attention.length === 0 ? (
+            <p className="mt-3 leading-7 text-[var(--kgj-dark)]">
+              Semua berjalan normal. Tidak ada respons tertahan atau halaman
+              yang perlu dicek.
             </p>
           ) : (
-            <ul className="mt-5 divide-y divide-border border-t border-border">
-              {dashboard.recentChanges.map((change) => (
-                <li
-                  key={change.id}
-                  className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-4 text-sm"
-                >
-                  <span className="font-medium">
-                    {actionLabels[change.action] ?? "Perubahan"} ·{" "}
-                    {entityLabels[change.entityType] ?? "Data lain"}
-                  </span>
-                  <time
-                    dateTime={change.createdAt.toISOString()}
-                    className="text-muted-foreground"
+            <ul className="mt-4 divide-y divide-[var(--kgj-dark)]/15">
+              {attention.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="group flex items-start justify-between gap-4 py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    {new Intl.DateTimeFormat("id-ID", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                      timeZone: "Asia/Jakarta",
-                    }).format(change.createdAt)}
-                  </time>
+                    <span>
+                      <span className="block font-semibold text-[var(--kgj-dark)] group-hover:underline group-hover:underline-offset-4">
+                        {item.title}
+                      </span>
+                      <span className="mt-1 block text-sm text-[var(--kgj-dark)]/80">
+                        {item.detail}
+                      </span>
+                    </span>
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="mt-0.5 size-5 shrink-0 text-[var(--kgj-dark)]"
+                    >
+                      <path d="M9 6l6 6-6 6" />
+                    </svg>
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
         </section>
 
-        <aside
-          className="rounded-2xl bg-[var(--kgj-accent-soft)] p-6 sm:p-8"
-          aria-labelledby="quick-links"
+        <section
+          aria-labelledby="pages-heading"
+          className="min-w-0 rounded-2xl bg-card p-6 sm:p-7 xl:order-1"
         >
-          <h2 id="quick-links" className="font-serif text-2xl font-bold">
-            Akses cepat
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Pilih halaman yang ingin Anda ubah.
-          </p>
-          <div className="mt-5 grid gap-1">
-            <QuickLink href="/admin/link-bio" label="Pilih halaman Link Bio" />
-            <QuickLink href="/admin/settings" label="Standar & Template KGJ" />
-            <QuickLink href="/admin/tracking" label="Analytics" />
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 id="pages-heading" className="font-serif text-2xl font-bold">
+              Halaman Link Bio
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {numberFormat.format(dashboard.activeWhatsappButtons)} tombol
+              WhatsApp aktif
+            </p>
           </div>
-        </aside>
+          {dashboard.pages.length === 0 ? (
+            <p className="mt-4 leading-7 text-muted-foreground">
+              Belum ada halaman.{" "}
+              <Link
+                href="/admin/link-bio?create=1"
+                className="font-semibold text-[var(--kgj-accent)] underline underline-offset-4"
+              >
+                Tambah halaman Link Bio
+              </Link>
+            </p>
+          ) : (
+            <ul className="mt-4 divide-y divide-border border-t border-border">
+              {dashboard.pages.map((page) => (
+                <li
+                  key={page.id}
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3.5"
+                >
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/admin/branches/${page.id}/link-bio`}
+                        className="font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        {page.name}
+                      </Link>
+                      <StatusBadge tone={page.isActive ? "active" : "muted"}>
+                        {page.isActive ? "Aktif" : "Nonaktif"}
+                      </StatusBadge>
+                      {page.isDefault && (
+                        <StatusBadge tone="accent">Halaman utama</StatusBadge>
+                      )}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      /{page.slug}
+                    </p>
+                  </div>
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    <span className="font-semibold text-foreground">
+                      {numberFormat.format(page.contacts)}
+                    </span>{" "}
+                    klik WhatsApp
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-    </div>
-  );
-}
 
-function Summary({
-  href,
-  label,
-  value,
-  action,
-  className,
-  dark = false,
-  numeric = false,
-}: {
-  href: string;
-  label: string;
-  value: string;
-  action: string;
-  className: string;
-  dark?: boolean;
-  numeric?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      className={`group flex min-h-44 min-w-0 flex-col justify-between rounded-2xl p-6 transition-transform hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none sm:p-7 ${className}`}
-    >
-      <div>
-        <p
-          className={`text-sm font-semibold ${dark ? "text-[var(--kgj-on-dark-muted)]" : "text-muted-foreground"}`}
-        >
-          {label}
-        </p>
-        <p
-          className={`mt-4 break-words font-serif font-bold leading-tight ${numeric ? "text-5xl tabular-nums" : "text-2xl sm:text-3xl"}`}
-        >
-          {value}
-        </p>
-      </div>
-      <p
-        className={`mt-6 text-sm font-bold group-hover:underline ${dark ? "text-[var(--kgj-accent-soft)]" : "text-[var(--kgj-accent)]"}`}
+      <section
+        aria-labelledby="recent-changes"
+        className="mt-5 rounded-2xl bg-card p-6 sm:p-7"
       >
-        {action}
-      </p>
-    </Link>
-  );
-}
-
-function QuickLink({ href, label }: { href: string; label: string }) {
-  return (
-    <Link
-      href={href}
-      className="flex min-h-11 items-center justify-between gap-3 border-b border-border text-sm font-medium hover:text-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kgj-accent)]"
-    >
-      {label}
-    </Link>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="recent-changes" className="font-serif text-2xl font-bold">
+            Perubahan terbaru
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Lima perubahan terakhir
+          </p>
+        </div>
+        {dashboard.recentChanges.length === 0 ? (
+          <p className="mt-4 leading-7 text-muted-foreground">
+            Belum ada perubahan tercatat. Aktivitas pengelolaan akan muncul di
+            sini.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-border border-t border-border">
+            {dashboard.recentChanges.map((change) => (
+              <li
+                key={change.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3.5 text-sm"
+              >
+                <p className="min-w-0">
+                  <span className="font-semibold">
+                    {actionLabels[change.action] ?? "Perubahan"} ·{" "}
+                    {entityLabels[change.entityType] ?? "Data lain"}
+                  </span>
+                  {change.branchId && change.branchName && (
+                    <>
+                      {" · "}
+                      <Link
+                        href={`/admin/branches/${change.branchId}/link-bio`}
+                        className="font-semibold text-[var(--kgj-accent)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        {change.branchName}
+                      </Link>
+                    </>
+                  )}
+                  {change.adminName && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      oleh {change.adminName}
+                    </span>
+                  )}
+                </p>
+                <time
+                  dateTime={change.createdAt.toISOString()}
+                  className="text-muted-foreground tabular-nums"
+                >
+                  {timeFormat.format(change.createdAt)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }

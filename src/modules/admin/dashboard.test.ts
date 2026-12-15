@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/client", () => ({ getDatabase: vi.fn() }));
 vi.mock("./access", () => ({ requireAdmin: vi.fn() }));
+vi.mock("@/modules/form-submissions/management", () => ({
+  countFormResponsesNeedingSheetsReview: vi.fn(),
+}));
+vi.mock("./tracking/data", () => ({
+  eventNames: [],
+  resolveAnalyticsDateRange: vi.fn(),
+}));
 
 import { collapseRepeatedChanges } from "./dashboard";
 

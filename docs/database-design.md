@@ -32,7 +32,7 @@ PostgreSQL mandiri. Riwayat Git bukan pengganti backup database atau media.
 | `page_blocks`                  | Susunan kustom per cabang: satu referensi tervalidasi ke section, assignment produk, atau tautan per blok.                                                                                      |
 | `branch_page_builder_layouts`  | Layout blok builder per cabang. Sejak 14 Desember 2026 setiap penyimpanan menulis `draft_blocks` dan `published_blocks` yang sama; perbedaan keduanya hanya tersisa pada draft lama. Termasuk revision untuk mencegah dua editor saling menimpa; JSON selalu divalidasi server sebelum disimpan atau dirender. |
 | `form_submissions`             | Respons form publik terenkripsi, ringkasan identitas terenkripsi opsional, snapshot schema/form, cabang, CTA produk, serta token hash/waktu klik lanjut WhatsApp; bukan tabel event atau audit. |
-| `form_submission_deliveries`   | Status dan snapshot tujuan salinan Google Sheets untuk satu respons; tidak menyimpan nilai form, dan ikut terhapus ketika respons mencapai retensi.                                             |
+| `form_submission_deliveries`   | Status dan snapshot tujuan salinan Google Sheets untuk satu respons; tidak menyimpan nilai form, dan ikut terhapus ketika admin menghapus responsnya.                                             |
 | `google_sheet_setup_states`    | Status setup header per hash tujuan Spreadsheet dan tab, beserta header yang diharapkan untuk rekonsiliasi timeout. Tidak menyimpan jawaban customer.                                           |
 | `branches`                     | Nama, slug unik, nomor WhatsApp, profil override, logo, status, dan urutan cabang.                                                                                                              |
 | `products`                     | Kategori produk bersama; slug adalah kategori tracking yang stabil.                                                                                                                             |
@@ -89,9 +89,8 @@ kampanye cabang tersebut.
   status `pending`/`delivering`/`delivered`/`failed`/`unknown`, waktu, jumlah
   percobaan, dan kode error tersanitasi. Klaim `delivering` atomik menghindari
   append paralel; `unknown` tidak diulang otomatis karena hasil append eksternal
-  tidak dapat dibuktikan. FK delivery cascade saat respons form dibersihkan oleh
-  retensi, sehingga catatan internal tidak melampaui 180 hari; aplikasi tidak
-  menghapus salinan pada spreadsheet.
+  tidak dapat dibuktikan. FK delivery cascade saat admin menghapus respons form;
+  aplikasi tidak menghapus salinan pada spreadsheet.
 - Token kelanjutan form hanya disimpan sebagai hash acak dan waktu klik lanjut
   WhatsApp bersifat nullable; token yang sama membuktikan bahwa event Meta ID
   snapshot memang berasal dari respons tersimpan. Keduanya dipakai untuk status
@@ -155,7 +154,9 @@ aman bila target belum dimigrasikan.
 
 Migrasi 0015 (`copy_branch_template`) adalah migrasi data forward-only dan non-destruktif untuk keputusan 14 Desember 2026 bahwa cabang tidak lagi mewarisi Standar & Template KGJ. Ia hanya mengisi nilai cabang yang kosong (`profile_name`, `headline`, `introduction`, `show_*`, `logo_path`, `cta_label`) dan `product_branches.whatsapp_message_template` yang NULL dari `site_settings`, lalu menyisipkan salinan section dan FAQ template untuk cabang yang belum mempunyai baris sendiri, dengan urutan yang sama seperti yang dibaca aplikasi. Nilai milik cabang tidak ditimpa dan tidak ada baris yang dihapus, sehingga halaman publik dirender sama seperti sebelumnya. Jalankan migrasi ini di live sebelum deploy kode yang berhenti membaca template.
 
-Event internal disimpan maksimal 24 bulan dan respons form maksimal 180 hari.
-Endpoint retention terautentikasi menghapus batch maksimal 500 baris per jenis
-hanya setelah pemilik menjadwalkannya dan memverifikasi perilakunya di lokal.
+Event internal disimpan maksimal 24 bulan. Endpoint retention terautentikasi
+menghapus batch maksimal 500 event hanya setelah pemilik menjadwalkannya dan
+memverifikasi perilakunya di lokal. Respons form tidak memiliki retensi
+otomatis (keputusan pemilik 15 Desember 2026); admin menghapusnya manual dan
+secara atomik, dengan audit `delete` berisi jumlah dan ID tanpa jawaban.
 Audit log mencatat jumlah/status, tidak pernah memuat event atau rahasia mentah.

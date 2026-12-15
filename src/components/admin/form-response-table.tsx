@@ -4,6 +4,9 @@ import { type FormEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { DestructiveConfirmDialog } from "@/components/admin/destructive-confirm-dialog";
+import { PageHeader } from "@/components/admin/page-header";
+
 type Filters = {
   branchId: string | null;
   formId: string | null;
@@ -11,6 +14,7 @@ type Filters = {
   start: string | null;
   end: string | null;
   whatsappStatus: "continued" | "pending" | null;
+  sheetsStatus?: "needs_review" | null;
   cursor?: string | null;
   page?: number;
 };
@@ -88,6 +92,24 @@ function googleSheetsStatus(
 
 const sessionExpiredMessage =
   "Sesi berakhir. Muat ulang halaman lalu masuk lagi untuk melanjutkan.";
+
+function dateOnly(value: Date) {
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeZone: "Asia/Jakarta",
+  }).format(value);
+}
+
+function timeOnly(value: Date) {
+  return new Intl.DateTimeFormat("id-ID", {
+    timeStyle: "short",
+    timeZone: "Asia/Jakarta",
+  }).format(value);
+}
+
+function rowSelectionLabel(row: Row) {
+  return `Pilih respons ${row.identity?.name ?? formatDate(row.submittedAt)}`;
+}
 
 function canRetryGoogleSheets(row: Row) {
   return (
@@ -214,11 +236,19 @@ export function FormResponseTable({
   const [contactRows, setContactRows] = useState<Row[] | null>(null);
   const [contactMessage, setContactMessage] = useState("");
   const activeDetailId = useRef<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState("");
 
   async function openDetail(id: string) {
     setDetail(null);
     setDetailError("");
     setLoadingId(id);
+    setDetailId(id);
     activeDetailId.current = id;
     dialogRef.current?.showModal();
     try {
@@ -275,6 +305,51 @@ export function FormResponseTable({
       setDeliveryMessage("Google Sheets belum dapat dikirim ulang. Coba lagi.");
     } finally {
       setRetryingId(null);
+    }
+  }
+
+  function requestDeleteFromDetail() {
+    if (!detailId) return;
+    const id = detailId;
+    dialogRef.current?.close();
+    setPendingDeleteIds([id]);
+  }
+
+  async function deleteResponses() {
+    if (!pendingDeleteIds) return;
+    const ids = pendingDeleteIds;
+    setDeleting(true);
+    setDeleteMessage("");
+    try {
+      const response = await fetch("/api/admin/form-responses/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (response.status === 401) {
+        setDeleteMessage(sessionExpiredMessage);
+        return;
+      }
+      const result = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        deleted?: number;
+      } | null;
+      if (!response.ok || !result?.ok) throw new Error();
+      setDeleteMessage(
+        `${result.deleted ?? ids.length} respons dihapus permanen.`,
+      );
+      setSelectedIds((current) => current.filter((id) => !ids.includes(id)));
+      setContactRows(
+        (current) => current?.filter((row) => !ids.includes(row.id)) ?? null,
+      );
+      router.refresh();
+    } catch {
+      setDeleteMessage(
+        "Respons belum dihapus. Muat ulang halaman lalu coba lagi.",
+      );
+    } finally {
+      setDeleting(false);
+      setPendingDeleteIds(null);
     }
   }
 
@@ -367,490 +442,594 @@ export function FormResponseTable({
   const hasGoogleSheetsDelivery = visibleRows.some(
     (row) => row.googleSheetsStatus !== null,
   );
+  const visibleIds = visibleRows.map((row) => row.id);
+  const selectedVisibleIds = selectedIds.filter((id) =>
+    visibleIds.includes(id),
+  );
+  const allVisibleSelected =
+    visibleIds.length > 0 && selectedVisibleIds.length === visibleIds.length;
+
+  function toggleSelected(id: string, checked: boolean) {
+    setSelectedIds((current) =>
+      checked
+        ? [...current.filter((value) => value !== id), id]
+        : current.filter((value) => value !== id),
+    );
+  }
+
+  function selectionCheckbox(row: Row) {
+    return (
+      <input
+        type="checkbox"
+        checked={selectedIds.includes(row.id)}
+        onChange={(event) => toggleSelected(row.id, event.target.checked)}
+        aria-label={rowSelectionLabel(row)}
+        className="size-4 shrink-0 accent-primary"
+      />
+    );
+  }
 
   return (
-    <section
-      className="rounded-2xl bg-card p-6 sm:p-8"
-      aria-labelledby="form-response-heading"
-    >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1
-            id="form-response-heading"
-            className="font-serif text-4xl sm:text-5xl"
-          >
-            Respons Form
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Tinjau respons terenkripsi. Daftar hanya menampilkan nama dan kontak
-            yang disamarkan; pilih <strong>Lihat data pengisi</strong> untuk
-            jawaban lengkap.
-          </p>
-        </div>
-        <div className="text-right text-sm tabular-nums">
-          <p className="font-semibold">{total} respons cocok</p>
-          <p className="mt-1 text-muted-foreground">
-            {summary.continued} dari {summary.submitted} lanjut WhatsApp
-          </p>
-        </div>
-      </div>
-      {hasIdentityGuidance && (
-        <p className="mt-4 max-w-3xl text-sm leading-6 text-muted-foreground">
-          <strong className="text-foreground">
-            Nama customer belum tampil di daftar.
-          </strong>{" "}
-          Gunakan aksi identitas Form pada respons terkait. Setelah pengaturan
-          tersimpan, tampilkan pengisi untuk respons lama bila diperlukan.
-        </p>
-      )}
-      {identityMessage && (
-        <p className="mt-4 text-sm" role="status">
-          {identityMessage}
-        </p>
-      )}
-
-      <form onSubmit={searchContact} className="mt-5 flex flex-wrap gap-3">
-        <label className="min-w-[16rem] flex-1 text-sm font-semibold">
-          Cari nomor atau email pengisi
-          <input
-            value={contactQuery}
-            onChange={(event) => setContactQuery(event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
-          />
-        </label>
-        <button
-          type="submit"
-          className="mt-6 min-h-11 rounded-full border border-border px-5 text-sm font-bold hover:bg-secondary"
-        >
-          Cari kontak
-        </button>
-        {contactRows && (
-          <button
-            type="button"
-            onClick={() => {
-              setContactRows(null);
-              setContactMessage("");
-              setContactQuery("");
-            }}
-            className="mt-6 min-h-11 px-3 text-sm font-semibold underline underline-offset-4"
-          >
-            Kembali ke daftar
-          </button>
-        )}
-      </form>
-      {contactMessage && (
-        <p role="status" className="mt-2 text-sm text-muted-foreground">
-          {contactMessage}
-        </p>
-      )}
-
-      <form
-        method="get"
-        className="mt-7 grid gap-4 border-y border-border py-5 md:grid-cols-2 xl:grid-cols-6"
+    <div>
+      <PageHeader
+        title="Respons Form"
+        description={
+          <>
+            Daftar hanya menampilkan nama dan kontak yang disamarkan. Pilih{" "}
+            <strong className="text-foreground">Lihat data pengisi</strong>{" "}
+            untuk jawaban lengkap.
+          </>
+        }
+        actions={
+          <div className="text-sm tabular-nums sm:text-right">
+            <p className="font-semibold">{total} respons cocok</p>
+            <p className="mt-1 text-muted-foreground">
+              {summary.continued} dari {summary.submitted} lanjut WhatsApp
+            </p>
+          </div>
+        }
+      />
+      <section
+        className="rounded-2xl bg-card p-6 sm:p-8"
+        aria-label="Daftar respons"
       >
-        <FilterSelect
-          name="branchId"
-          label="Cabang"
-          value={filters.branchId ?? ""}
-          options={branches.map((branch) => ({
-            value: branch.id,
-            label: branch.name,
-          }))}
-          allLabel="Semua cabang"
-        />
-        <FilterSelect
-          name="formId"
-          label="Form"
-          value={filters.formId ?? ""}
-          options={forms.map((form) => ({ value: form.id, label: form.title }))}
-          allLabel="Semua form"
-        />
-        <FilterSelect
-          name="productBranchId"
-          label="CTA WhatsApp"
-          value={filters.productBranchId ?? ""}
-          options={products.map((product) => ({
-            value: product.id,
-            label: `${product.productName} — ${product.branchName}`,
-          }))}
-          allLabel="Semua CTA"
-        />
-        <FilterSelect
-          name="whatsappStatus"
-          label="Status WhatsApp"
-          value={filters.whatsappStatus ?? ""}
-          options={[
-            { value: "continued", label: "Lanjut WhatsApp diklik" },
-            { value: "pending", label: "Belum dilanjutkan" },
-          ]}
-          allLabel="Semua status"
-        />
-        <label className="block text-sm font-semibold">
-          Dari tanggal
-          <input
-            type="date"
-            name="start"
-            defaultValue={filters.start ?? ""}
-            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
-          />
-        </label>
-        <label className="block text-sm font-semibold">
-          Sampai tanggal
-          <input
-            type="date"
-            name="end"
-            defaultValue={filters.end ?? ""}
-            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
-          />
-        </label>
-        <div className="flex flex-wrap gap-3 md:col-span-2 xl:col-span-6">
+        {hasIdentityGuidance && (
+          <p className="mt-4 max-w-3xl text-sm leading-6 text-muted-foreground">
+            <strong className="text-foreground">
+              Nama customer belum tampil di daftar.
+            </strong>{" "}
+            Gunakan aksi identitas Form pada respons terkait. Setelah pengaturan
+            tersimpan, tampilkan pengisi untuk respons lama bila diperlukan.
+          </p>
+        )}
+        {identityMessage && (
+          <p className="mt-4 text-sm" role="status">
+            {identityMessage}
+          </p>
+        )}
+
+        <form onSubmit={searchContact} className="mt-5 flex flex-wrap gap-3">
+          <label className="min-w-[16rem] flex-1 text-sm font-semibold">
+            Cari nomor atau email pengisi
+            <input
+              value={contactQuery}
+              onChange={(event) => setContactQuery(event.target.value)}
+              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+            />
+          </label>
           <button
             type="submit"
-            className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="mt-6 min-h-11 rounded-full border border-border px-5 text-sm font-bold hover:bg-secondary"
           >
-            Terapkan filter
+            Cari kontak
           </button>
-          {filterError ? (
-            <span className="inline-flex min-h-11 items-center px-3 text-sm text-muted-foreground">
-              Perbaiki filter sebelum export.
-            </span>
-          ) : (
-            <a
-              href={`/api/admin/forms/export${queryFor(filters, { cursor: null })}`}
-              className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+          {contactRows && (
+            <button
+              type="button"
+              onClick={() => {
+                setContactRows(null);
+                setContactMessage("");
+                setContactQuery("");
+              }}
+              className="mt-6 min-h-11 px-3 text-sm font-semibold underline underline-offset-4"
             >
-              Export CSV (maks. 1.000)
-            </a>
+              Kembali ke daftar
+            </button>
           )}
-          <Link
-            href="/admin/form-responses"
-            className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold underline underline-offset-4"
-          >
-            Reset filter
-          </Link>
-        </div>
-      </form>
-      {filterError && (
-        <p role="alert" className="mt-4 text-sm text-destructive">
-          Filter tidak valid. Menampilkan seluruh respons; periksa kembali
-          rentang tanggal atau tautannya.
-        </p>
-      )}
-      {deliveryMessage && (
-        <p role="status" className="mt-4 text-sm text-muted-foreground">
-          {deliveryMessage}
-        </p>
-      )}
+        </form>
+        {contactMessage && (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            {contactMessage}
+          </p>
+        )}
 
-      {visibleRows.length ? (
-        <>
-          <div className="mt-6 space-y-3 md:hidden">
-            {visibleRows.map((row) => (
-              <article key={row.id} className="border border-border p-4">
-                <dl className="space-y-2 text-sm">
-                  <div>
-                    <dt className="text-xs font-semibold text-muted-foreground">
-                      Waktu
-                    </dt>
-                    <dd className="mt-1 tabular-nums">
-                      {new Intl.DateTimeFormat("id-ID", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone: "Asia/Jakarta",
-                      }).format(row.submittedAt)}{" "}
-                      WIB
-                    </dd>
+        <form
+          method="get"
+          className="mt-7 grid gap-4 border-y border-border py-5 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          <FilterSelect
+            name="branchId"
+            label="Cabang"
+            value={filters.branchId ?? ""}
+            options={branches.map((branch) => ({
+              value: branch.id,
+              label: branch.name,
+            }))}
+            allLabel="Semua cabang"
+          />
+          <FilterSelect
+            name="formId"
+            label="Form"
+            value={filters.formId ?? ""}
+            options={forms.map((form) => ({
+              value: form.id,
+              label: form.title,
+            }))}
+            allLabel="Semua form"
+          />
+          <FilterSelect
+            name="productBranchId"
+            label="CTA WhatsApp"
+            value={filters.productBranchId ?? ""}
+            options={products.map((product) => ({
+              value: product.id,
+              label: `${product.productName} — ${product.branchName}`,
+            }))}
+            allLabel="Semua CTA"
+          />
+          <FilterSelect
+            name="whatsappStatus"
+            label="Status WhatsApp"
+            value={filters.whatsappStatus ?? ""}
+            options={[
+              { value: "continued", label: "Lanjut WhatsApp diklik" },
+              { value: "pending", label: "Belum dilanjutkan" },
+            ]}
+            allLabel="Semua status"
+          />
+          <FilterSelect
+            name="sheetsStatus"
+            label="Google Sheets"
+            value={filters.sheetsStatus ?? ""}
+            options={[{ value: "needs_review", label: "Perlu ditinjau" }]}
+            allLabel="Semua pengiriman"
+          />
+          <label className="block text-sm font-semibold">
+            Dari tanggal
+            <input
+              type="date"
+              name="start"
+              defaultValue={filters.start ?? ""}
+              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Sampai tanggal
+            <input
+              type="date"
+              name="end"
+              defaultValue={filters.end ?? ""}
+              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+            />
+          </label>
+          <div className="flex flex-wrap gap-3 sm:col-span-2 xl:col-span-4">
+            <button
+              type="submit"
+              className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              Terapkan filter
+            </button>
+            {filterError ? (
+              <span className="inline-flex min-h-11 items-center px-3 text-sm text-muted-foreground">
+                Perbaiki filter sebelum export.
+              </span>
+            ) : (
+              <a
+                href={`/api/admin/forms/export${queryFor(filters, { cursor: null })}`}
+                className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Export CSV (maks. 1.000)
+              </a>
+            )}
+            <Link
+              href="/admin/form-responses"
+              className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold underline underline-offset-4"
+            >
+              Reset filter
+            </Link>
+          </div>
+        </form>
+        {filterError && (
+          <p role="alert" className="mt-4 text-sm text-destructive">
+            Filter tidak valid. Menampilkan seluruh respons; periksa kembali
+            rentang tanggal atau tautannya.
+          </p>
+        )}
+        {deliveryMessage && (
+          <p role="status" className="mt-4 text-sm text-muted-foreground">
+            {deliveryMessage}
+          </p>
+        )}
+        {deleteMessage && (
+          <p role="status" className="mt-4 text-sm">
+            {deleteMessage}
+          </p>
+        )}
+
+        {visibleRows.length ? (
+          <>
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
+              <label className="inline-flex min-h-11 items-center gap-3 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={(event) =>
+                    setSelectedIds(event.target.checked ? visibleIds : [])
+                  }
+                  className="size-4 accent-primary"
+                />
+                Pilih semua respons di halaman ini
+              </label>
+              {selectedVisibleIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteIds(selectedVisibleIds)}
+                  disabled={deleting}
+                  className="min-h-11 rounded-full border border-destructive/40 px-4 text-sm font-semibold text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                >
+                  Hapus terpilih ({selectedVisibleIds.length})
+                </button>
+              )}
+            </div>
+            <div className="mt-4 space-y-3 xl:hidden">
+              {visibleRows.map((row) => (
+                <article key={row.id} className="border border-border p-4">
+                  <div className="mb-3 flex min-h-11 items-center">
+                    {selectionCheckbox(row)}
                   </div>
-                  <div>
-                    <dt className="text-xs font-semibold text-muted-foreground">
-                      Pengisi
-                    </dt>
-                    <dd className="mt-1">
-                      <span className="font-semibold">
-                        {row.identity?.name ?? "Identitas belum ditetapkan"}
-                      </span>
-                      {row.identity?.contact && (
-                        <span className="block text-muted-foreground">
-                          {row.identity.contact}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold text-muted-foreground">
-                      Cabang / CTA WhatsApp
-                    </dt>
-                    <dd className="mt-1">
-                      {row.branchName} · {row.productName}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold text-muted-foreground">
-                      Form
-                    </dt>
-                    <dd className="mt-1 font-semibold">{row.formTitle}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold text-muted-foreground">
-                      WhatsApp
-                    </dt>
-                    <dd className="mt-1 tabular-nums">
-                      {row.whatsappContinuedAt
-                        ? `Lanjut diklik ${formatDate(row.whatsappContinuedAt)}`
-                        : "Belum dilanjutkan"}
-                    </dd>
-                  </div>
-                  {googleSheetsStatus(
-                    row.googleSheetsStatus,
-                    row.googleSheetsErrorCode,
-                  ) && (
+                  <dl className="space-y-2 text-sm sm:grid sm:grid-cols-2 sm:gap-x-6 sm:gap-y-3 sm:space-y-0">
                     <div>
                       <dt className="text-xs font-semibold text-muted-foreground">
-                        Google Sheets
+                        Waktu
+                      </dt>
+                      <dd className="mt-1 tabular-nums">
+                        {new Intl.DateTimeFormat("id-ID", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          timeZone: "Asia/Jakarta",
+                        }).format(row.submittedAt)}{" "}
+                        WIB
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold text-muted-foreground">
+                        Pengisi
                       </dt>
                       <dd className="mt-1">
-                        {googleSheetsStatus(
-                          row.googleSheetsStatus,
-                          row.googleSheetsErrorCode,
+                        <span className="font-semibold">
+                          {row.identity?.name ?? "Identitas belum ditetapkan"}
+                        </span>
+                        {row.identity?.contact && (
+                          <span className="block text-muted-foreground">
+                            {row.identity.contact}
+                          </span>
                         )}
                       </dd>
                     </div>
-                  )}
-                </dl>
-                <button
-                  type="button"
-                  onClick={() => openDetail(row.id)}
-                  disabled={loadingId === row.id}
-                  className="mt-4 min-h-11 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] disabled:opacity-50"
-                >
-                  {loadingId === row.id ? "Memuat..." : "Lihat data pengisi"}
-                </button>
-                <IdentityAction
-                  row={row}
-                  onBackfill={backfillIdentity}
-                  backfilling={backfillingFormId === row.formBlockId}
-                  unavailable={backfillCursors[row.formBlockId ?? ""] === null}
-                  className="ml-2 mt-4"
-                />
-                {canRetryGoogleSheets(row) && (
+                    <div>
+                      <dt className="text-xs font-semibold text-muted-foreground">
+                        Cabang / CTA WhatsApp
+                      </dt>
+                      <dd className="mt-1">
+                        {row.branchName} · {row.productName}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold text-muted-foreground">
+                        Form
+                      </dt>
+                      <dd className="mt-1 font-semibold">{row.formTitle}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold text-muted-foreground">
+                        WhatsApp
+                      </dt>
+                      <dd className="mt-1 tabular-nums">
+                        {row.whatsappContinuedAt
+                          ? `Lanjut diklik ${formatDate(row.whatsappContinuedAt)}`
+                          : "Belum dilanjutkan"}
+                      </dd>
+                    </div>
+                    {googleSheetsStatus(
+                      row.googleSheetsStatus,
+                      row.googleSheetsErrorCode,
+                    ) && (
+                      <div>
+                        <dt className="text-xs font-semibold text-muted-foreground">
+                          Google Sheets
+                        </dt>
+                        <dd className="mt-1">
+                          {googleSheetsStatus(
+                            row.googleSheetsStatus,
+                            row.googleSheetsErrorCode,
+                          )}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
                   <button
                     type="button"
-                    onClick={() => retryGoogleSheets(row.id)}
-                    disabled={retryingId === row.id}
-                    className="ml-2 mt-4 min-h-11 rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50"
+                    onClick={() => openDetail(row.id)}
+                    disabled={loadingId === row.id}
+                    className="mt-4 min-h-11 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] disabled:opacity-50"
                   >
-                    {retryingId === row.id
-                      ? "Mengirim ulang..."
-                      : "Kirim ulang Google Sheets"}
+                    {loadingId === row.id ? "Memuat..." : "Lihat data pengisi"}
                   </button>
-                )}
-                {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
-                  row.googleSheetsErrorCode === "sheet_setup_unavailable") &&
-                  formConfigurationBuilderHref(row) && (
-                    <Link
-                      href={formConfigurationBuilderHref(row)!}
-                      className="ml-2 mt-4 inline-flex min-h-11 items-center rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary"
+                  <IdentityAction
+                    row={row}
+                    onBackfill={backfillIdentity}
+                    backfilling={backfillingFormId === row.formBlockId}
+                    unavailable={
+                      backfillCursors[row.formBlockId ?? ""] === null
+                    }
+                    className="ml-2 mt-4"
+                  />
+                  {canRetryGoogleSheets(row) && (
+                    <button
+                      type="button"
+                      onClick={() => retryGoogleSheets(row.id)}
+                      disabled={retryingId === row.id}
+                      className="ml-2 mt-4 min-h-11 rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50"
                     >
-                      Perbaiki konfigurasi Form
-                    </Link>
+                      {retryingId === row.id
+                        ? "Mengirim ulang..."
+                        : "Kirim ulang Google Sheets"}
+                    </button>
                   )}
-              </article>
-            ))}
-          </div>
-          <div className="mt-6 hidden overflow-x-auto border border-border md:block">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-secondary text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                <tr>
-                  <th className="px-5 py-3">Waktu</th>
-                  <th className="px-5 py-3">Pengisi</th>
-                  {hasGoogleSheetsDelivery && (
-                    <th className="px-5 py-3">Google Sheets</th>
-                  )}
-                  <th className="px-5 py-3">Cabang</th>
-                  <th className="px-5 py-3">Form</th>
-                  <th className="px-5 py-3">CTA WhatsApp</th>
-                  <th className="px-5 py-3">Status WhatsApp</th>
-                  <th className="px-5 py-3 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visibleRows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="whitespace-nowrap px-5 py-4 tabular-nums">
-                      {new Intl.DateTimeFormat("id-ID", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone: "Asia/Jakarta",
-                      }).format(row.submittedAt)}{" "}
-                      WIB
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-4">
-                      <p className="font-semibold">
-                        {row.identity?.name ?? "Identitas belum ditetapkan"}
-                      </p>
-                      {row.identity?.contact && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {row.identity.contact}
-                        </p>
-                      )}
-                    </td>
-                    {hasGoogleSheetsDelivery && (
-                      <td className="whitespace-nowrap px-5 py-4">
-                        {googleSheetsStatus(
-                          row.googleSheetsStatus,
-                          row.googleSheetsErrorCode,
-                        ) ?? "Tidak digunakan"}
-                      </td>
+                  {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
+                    row.googleSheetsErrorCode === "sheet_setup_unavailable") &&
+                    formConfigurationBuilderHref(row) && (
+                      <Link
+                        href={formConfigurationBuilderHref(row)!}
+                        className="ml-2 mt-4 inline-flex min-h-11 items-center rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary"
+                      >
+                        Perbaiki konfigurasi Form
+                      </Link>
                     )}
-                    <td className="px-5 py-4 font-medium">{row.branchName}</td>
-                    <td className="px-5 py-4">{row.formTitle}</td>
-                    <td className="px-5 py-4">{row.productName}</td>
-                    <td className="whitespace-nowrap px-5 py-4 tabular-nums">
-                      {row.whatsappContinuedAt
-                        ? `Lanjut diklik ${formatDate(row.whatsappContinuedAt)}`
-                        : "Belum dilanjutkan"}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-right">
-                      <div className="flex justify-end gap-2">
-                        {canRetryGoogleSheets(row) && (
+                </article>
+              ))}
+            </div>
+            <div className="mt-4 hidden border border-border xl:block">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-secondary text-sm font-semibold text-muted-foreground">
+                  <tr>
+                    <th className="w-px py-3 pl-4 pr-0">
+                      <span className="sr-only">Pilih</span>
+                    </th>
+                    <th className="px-4 py-3">Waktu</th>
+                    <th className="px-4 py-3">Pengisi</th>
+                    <th className="px-4 py-3">Form & cabang</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {visibleRows.map((row) => (
+                    <tr key={row.id} className="align-top">
+                      <td className="w-px py-4 pl-4 pr-0">
+                        <div className="flex min-h-5 items-center">
+                          {selectionCheckbox(row)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-4 tabular-nums">
+                        <p className="whitespace-nowrap">
+                          {dateOnly(row.submittedAt)}
+                        </p>
+                        <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
+                          {timeOnly(row.submittedAt)} WIB
+                        </p>
+                      </td>
+                      <td className="px-4 py-4">
+                        <p className="font-semibold">
+                          {row.identity?.name ?? "Identitas belum ditetapkan"}
+                        </p>
+                        {row.identity?.contact && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {row.identity.contact}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-4">
+                        <p className="font-medium">{row.formTitle}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {row.branchName} · {row.productName}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4">
+                        <p className="tabular-nums">
+                          {row.whatsappContinuedAt
+                            ? `Lanjut diklik ${formatDate(row.whatsappContinuedAt)}`
+                            : "Belum dilanjutkan"}
+                        </p>
+                        {hasGoogleSheetsDelivery && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {googleSheetsStatus(
+                              row.googleSheetsStatus,
+                              row.googleSheetsErrorCode,
+                            ) ?? "Google Sheets tidak digunakan"}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex flex-col items-end gap-2">
                           <button
                             type="button"
-                            onClick={() => retryGoogleSheets(row.id)}
-                            disabled={retryingId === row.id}
-                            className="min-h-11 whitespace-nowrap rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50"
+                            onClick={() => openDetail(row.id)}
+                            disabled={loadingId === row.id}
+                            className="min-h-11 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] disabled:opacity-50"
                           >
-                            {retryingId === row.id
-                              ? "Mengirim ulang..."
-                              : "Kirim ulang Sheets"}
+                            {loadingId === row.id
+                              ? "Memuat..."
+                              : "Lihat data pengisi"}
                           </button>
-                        )}
-                        {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
-                          row.googleSheetsErrorCode ===
-                            "sheet_setup_unavailable") &&
-                          formConfigurationBuilderHref(row) && (
-                            <Link
-                              href={formConfigurationBuilderHref(row)!}
-                              className="inline-flex min-h-11 items-center rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary"
+                          {canRetryGoogleSheets(row) && (
+                            <button
+                              type="button"
+                              onClick={() => retryGoogleSheets(row.id)}
+                              disabled={retryingId === row.id}
+                              className="min-h-11 whitespace-nowrap rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50"
                             >
-                              Perbaiki konfigurasi Form
-                            </Link>
+                              {retryingId === row.id
+                                ? "Mengirim ulang..."
+                                : "Kirim ulang Sheets"}
+                            </button>
                           )}
-                        <button
-                          type="button"
-                          onClick={() => openDetail(row.id)}
-                          disabled={loadingId === row.id}
-                          className="min-h-11 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] disabled:opacity-50"
-                        >
-                          {loadingId === row.id
-                            ? "Memuat..."
-                            : "Lihat data pengisi"}
-                        </button>
-                        <IdentityAction
-                          row={row}
-                          onBackfill={backfillIdentity}
-                          backfilling={backfillingFormId === row.formBlockId}
-                          unavailable={
-                            backfillCursors[row.formBlockId ?? ""] === null
-                          }
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                          {(row.googleSheetsErrorCode ===
+                            "sheet_range_invalid" ||
+                            row.googleSheetsErrorCode ===
+                              "sheet_setup_unavailable") &&
+                            formConfigurationBuilderHref(row) && (
+                              <Link
+                                href={formConfigurationBuilderHref(row)!}
+                                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary"
+                              >
+                                Perbaiki konfigurasi Form
+                              </Link>
+                            )}
+                          <IdentityAction
+                            row={row}
+                            onBackfill={backfillIdentity}
+                            backfilling={backfillingFormId === row.formBlockId}
+                            unavailable={
+                              backfillCursors[row.formBlockId ?? ""] === null
+                            }
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <div className="mt-6 border-y border-border py-8">
+            <h2 className="font-serif text-2xl">
+              {contactRows
+                ? "Tidak ada respons dengan kontak ini"
+                : "Tidak ada respons yang cocok"}
+            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {contactRows
+                ? "Periksa penulisan nomor atau email. Pencarian memakai kontak yang dipetakan sebagai identitas pengisi."
+                : "Ubah filter atau tunggu respons baru masuk."}
+            </p>
           </div>
-        </>
-      ) : (
-        <div className="mt-6 border-y border-border py-8">
-          <h2 className="font-serif text-2xl">
-            {contactRows
-              ? "Tidak ada respons dengan kontak ini"
-              : "Tidak ada respons yang cocok"}
-          </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {contactRows
-              ? "Periksa penulisan nomor atau email. Pencarian memakai kontak yang dipetakan sebagai identitas pengisi."
-              : "Ubah filter atau tunggu respons baru masuk."}
-          </p>
-        </div>
-      )}
+        )}
 
-      {!contactRows && (filters.cursor || nextCursor) && (
-        <nav
-          aria-label="Halaman respons form"
-          className="mt-5 flex items-center justify-between gap-4 text-sm"
-        >
-          {filters.cursor && (
-            <a
-              href={queryFor(filters, { cursor: null }) || "?"}
-              className="font-semibold underline underline-offset-4"
-            >
-              Halaman pertama
-            </a>
-          )}
-          {nextCursor && (
-            <a
-              href={queryFor(filters, { cursor: nextCursor })}
-              className="ml-auto font-semibold underline underline-offset-4"
-            >
-              Berikutnya
-            </a>
-          )}
-        </nav>
-      )}
-
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="response-detail-title"
-        onClose={() => {
-          activeDetailId.current = null;
-          setDetail(null);
-          setDetailError("");
-          setLoadingId(null);
-        }}
-        className="kgj-admin-dialog m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border-0 bg-card p-0 text-foreground shadow-[0_24px_80px_-24px_rgba(40,33,28,0.5)] backdrop:bg-[rgba(40,33,28,0.6)]"
-      >
-        <div className="sticky top-0 flex items-center justify-between gap-4 border-b border-border bg-card px-6 py-4">
-          <h2 id="response-detail-title" className="font-serif text-2xl">
-            {detail?.title ?? "Respons form"}
-          </h2>
-          <button
-            type="button"
-            onClick={() => dialogRef.current?.close()}
-            className="min-h-11 rounded-full bg-secondary px-4 text-sm font-bold"
+        {!contactRows && (filters.cursor || nextCursor) && (
+          <nav
+            aria-label="Halaman respons form"
+            className="mt-5 flex items-center justify-between gap-4 text-sm"
           >
-            Tutup
-          </button>
-        </div>
-        <div className="px-6 py-6">
-          {loadingId ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Memuat respons terenkripsi...
-            </p>
-          ) : detailError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {detailError}
-            </p>
-          ) : detail?.decryptable ? (
-            <dl className="space-y-4">
-              {detail.values.map((value, index) => (
-                <div key={`${value.label}-${index}`}>
-                  <dt className="text-sm font-semibold text-muted-foreground">
-                    {value.label}
-                  </dt>
-                  <dd className="mt-1 break-words">{value.value || "—"}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="text-sm text-destructive">
-              Respons tidak dapat didekripsi.
-            </p>
-          )}
-        </div>
-      </dialog>
-    </section>
+            {filters.cursor && (
+              <a
+                href={queryFor(filters, { cursor: null }) || "?"}
+                className="font-semibold underline underline-offset-4"
+              >
+                Halaman pertama
+              </a>
+            )}
+            {nextCursor && (
+              <a
+                href={queryFor(filters, { cursor: nextCursor })}
+                className="ml-auto font-semibold underline underline-offset-4"
+              >
+                Berikutnya
+              </a>
+            )}
+          </nav>
+        )}
+
+        <dialog
+          ref={dialogRef}
+          aria-labelledby="response-detail-title"
+          onClose={() => {
+            activeDetailId.current = null;
+            setDetailId(null);
+            setDetail(null);
+            setDetailError("");
+            setLoadingId(null);
+          }}
+          className="kgj-admin-dialog m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border-0 bg-card p-0 text-foreground shadow-[0_24px_80px_-24px_rgba(40,33,28,0.5)] backdrop:bg-[rgba(40,33,28,0.6)]"
+        >
+          <div className="sticky top-0 flex items-center justify-between gap-4 border-b border-border bg-card px-6 py-4">
+            <h2 id="response-detail-title" className="font-serif text-2xl">
+              {detail?.title ?? "Respons form"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="min-h-11 rounded-full bg-secondary px-4 text-sm font-bold"
+            >
+              Tutup
+            </button>
+          </div>
+          <div className="px-6 py-6">
+            {loadingId ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Memuat respons terenkripsi...
+              </p>
+            ) : detailError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {detailError}
+              </p>
+            ) : detail?.decryptable ? (
+              <dl className="space-y-4">
+                {detail.values.map((value, index) => (
+                  <div key={`${value.label}-${index}`}>
+                    <dt className="text-sm font-semibold text-muted-foreground">
+                      {value.label}
+                    </dt>
+                    <dd className="mt-1 break-words">{value.value || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="text-sm text-destructive">
+                Respons tidak dapat didekripsi.
+              </p>
+            )}
+            {!loadingId && !detailError && detail && (
+              <div className="mt-8 border-t border-border pt-5">
+                <button
+                  type="button"
+                  onClick={requestDeleteFromDetail}
+                  className="min-h-11 rounded-full border border-destructive/40 px-4 text-sm font-semibold text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  Hapus respons ini
+                </button>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  Untuk data uji, spam, atau permintaan hapus dari pengisi.
+                </p>
+              </div>
+            )}
+          </div>
+        </dialog>
+        <DestructiveConfirmDialog
+          open={pendingDeleteIds !== null}
+          count={pendingDeleteIds?.length ?? 0}
+          pending={deleting}
+          onClose={() => {
+            if (!deleting) setPendingDeleteIds(null);
+          }}
+          onConfirm={deleteResponses}
+          title={`Hapus permanen ${pendingDeleteIds?.length ?? 0} respons?`}
+          description="Jawaban pengisi, status lanjut WhatsApp, dan status Google Sheets ikut terhapus dan tidak dapat dikembalikan. Baris yang sudah tersalin ke Google Sheets tetap ada; hapus manual di Spreadsheet bila perlu."
+          confirmLabel={`Hapus ${pendingDeleteIds?.length ?? 0} respons`}
+        />
+      </section>
+    </div>
   );
 }
 

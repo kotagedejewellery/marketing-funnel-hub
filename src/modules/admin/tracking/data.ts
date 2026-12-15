@@ -60,7 +60,7 @@ export type AnalyticsDateRange = {
   label: string;
 };
 
-type EventTotals = Record<EventName, number>;
+export type EventTotals = Record<EventName, number>;
 
 export type TrackingAnalytics = {
   filters: TrackingAnalyticsFilters;
