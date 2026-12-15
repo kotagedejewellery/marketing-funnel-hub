@@ -24,11 +24,13 @@ export function MediaUploadField({
   entityId,
   label,
   previewUrl,
+  templateLogoUrl = null,
 }: {
   entityType: MediaType;
   entityId: string;
   label: string;
   previewUrl: string | null;
+  templateLogoUrl?: string | null;
 }) {
   const isLogo = entityType === "site" || entityType === "branch";
   const recommendedSize = isLogo
@@ -72,7 +74,9 @@ export function MediaUploadField({
             recommendedSize={recommendedSize}
           />
         </FormDialog>
-        {previewUrl && entityType === "branch" ? (
+        {entityType === "branch" &&
+        templateLogoUrl &&
+        templateLogoUrl !== previewUrl ? (
           <FormDialog
             title="Gunakan logo template KGJ"
             triggerLabel="Gunakan logo template KGJ"
@@ -80,6 +84,7 @@ export function MediaUploadField({
             <MediaOverrideResetForm
               entityType={entityType}
               entityId={entityId}
+              templateLogoUrl={templateLogoUrl}
             />
           </FormDialog>
         ) : null}
@@ -317,9 +322,11 @@ function MediaUploadForm({
 function MediaOverrideResetForm({
   entityType,
   entityId,
+  templateLogoUrl,
 }: {
   entityType: "branch";
   entityId: string;
+  templateLogoUrl: string;
 }) {
   const [state, action, pending] = useActionState(copyTemplateLogo, {
     ok: false,
@@ -333,6 +340,15 @@ function MediaOverrideResetForm({
         Logo halaman ini diganti dengan salinan logo dari Standar &amp; Template
         KGJ. Perubahan template nanti tidak mengubah halaman ini.
       </p>
+      <Image
+        src={templateLogoUrl}
+        alt="Logo template KGJ"
+        width={800}
+        height={800}
+        sizes="160px"
+        className="aspect-square w-full max-w-40 rounded-xl border border-border bg-secondary object-contain p-3"
+        unoptimized={process.env.NEXT_PUBLIC_APP_ENV === "local"}
+      />
       <FormFeedback state={state} pending={pending} />
       <button
         type="submit"

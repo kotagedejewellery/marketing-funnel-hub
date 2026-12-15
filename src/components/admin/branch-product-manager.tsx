@@ -13,7 +13,6 @@ import { ProductForm } from "@/components/admin/product-form";
 import {
   addExistingProductToBranch,
   createProductForBranch,
-  moveBranchProduct,
   saveBranchProduct,
 } from "@/modules/admin/branches/product-actions";
 import {
@@ -28,6 +27,7 @@ type BranchProduct = {
   description: string | null;
   isActive: boolean;
   sortOrder: number;
+  liveBranchCount: number;
   assignment: {
     id: string;
     displayName: string | null;
@@ -46,22 +46,15 @@ const inputClass =
 export function BranchProductManager({
   branchId,
   products,
-  hasCustomLayout = false,
   canManageMeta = false,
 }: {
   branchId: string;
   products: BranchProduct[];
-  hasCustomLayout?: boolean;
   canManageMeta?: boolean;
 }) {
   const selection = usePageDataManager();
   const addToCanvas = useAddPageDataToCanvas();
   const isOnCanvas = useIsPageDataOnCanvas();
-  const [moveState, moveAction, moving] = useActionState(moveBranchProduct, {
-    message: "",
-    errors: {},
-    ok: false,
-  });
   const visible = products.filter((product) => product.assignment?.isActive);
   const available = products.filter(
     (product) => product.isActive && !product.assignment?.isActive,
@@ -89,9 +82,8 @@ export function BranchProductManager({
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
             Atur pilihan produk yang membuka WhatsApp cabang ini. Gambar tetap
-            dikelola terpisah melalui Galeri Produk.
-            {hasCustomLayout &&
-              " Tambahkan tombol yang ingin ditampilkan dari daftar ini."}
+            dikelola terpisah melalui Galeri Produk. Tambahkan tombol yang ingin
+            ditampilkan dari daftar ini.
           </p>
         </div>
         <FormDialog
@@ -110,7 +102,7 @@ export function BranchProductManager({
         </p>
       ) : (
         <ul className="mt-6 divide-y divide-border border-y border-border">
-          {visible.map((product, index) => {
+          {visible.map((product) => {
             const isFocused = product.assignment?.id === selectedAssignmentId;
             const canvasBlock = product.assignment
               ? {
@@ -147,32 +139,6 @@ export function BranchProductManager({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {!hasCustomLayout && (
-                      <form action={moveAction}>
-                        <input type="hidden" name="branchId" value={branchId} />
-                        <input
-                          type="hidden"
-                          name="productId"
-                          value={product.id}
-                        />
-                        <button
-                          name="direction"
-                          value="up"
-                          disabled={moving || index === 0}
-                          className="min-h-11 rounded-full border border-border px-3 text-sm disabled:opacity-40"
-                        >
-                          Naik
-                        </button>
-                        <button
-                          name="direction"
-                          value="down"
-                          disabled={moving || index === visible.length - 1}
-                          className="ml-2 min-h-11 rounded-full border border-border px-3 text-sm disabled:opacity-40"
-                        >
-                          Turun
-                        </button>
-                      </form>
-                    )}
                     <FormDialog
                       title={`Edit tombol ${product.name}`}
                       triggerLabel="Edit tombol"
@@ -183,20 +149,17 @@ export function BranchProductManager({
                         canManageMeta={canManageMeta}
                       />
                     </FormDialog>
-                    {hasCustomLayout &&
-                      product.isActive &&
-                      canvasBlock &&
-                      addToCanvas && (
-                        <button
-                          type="button"
-                          onClick={() => addToCanvas(canvasBlock)}
-                          className="min-h-11 rounded-full border border-border bg-card px-3 text-sm font-bold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-                        >
-                          {alreadyOnCanvas
-                            ? "Lihat di kanvas"
-                            : "Tambahkan ke kanvas"}
-                        </button>
-                      )}
+                    {product.isActive && canvasBlock && addToCanvas && (
+                      <button
+                        type="button"
+                        onClick={() => addToCanvas(canvasBlock)}
+                        className="min-h-11 rounded-full border border-border bg-card px-3 text-sm font-bold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        {alreadyOnCanvas
+                          ? "Lihat di kanvas"
+                          : "Tambahkan ke kanvas"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </li>
@@ -204,8 +167,6 @@ export function BranchProductManager({
           })}
         </ul>
       )}
-
-      {!hasCustomLayout && <FormFeedback state={moveState} pending={moving} />}
 
       {products.length > 0 && (
         <details className="mt-6 rounded-xl bg-secondary p-5">
@@ -476,7 +437,7 @@ function BranchProductForm({
           name="ctaLabel"
           defaultValue={assignment?.ctaLabel ?? ""}
           maxLength={120}
-          placeholder="Ikuti label bawaan"
+          placeholder="Ikuti label tombol cabang"
           className={inputClass}
         />
         <p className="mt-2 text-sm text-muted-foreground">
@@ -498,8 +459,8 @@ function BranchProductForm({
           className={inputClass}
         />
         <p className="mt-2 text-sm text-muted-foreground">
-          Isi hanya jika pesan produk ini perlu berbeda dari pesan WhatsApp
-          bawaan.
+          Pesan ini milik tombol ini. Kosongkan untuk menyalin ulang pesan
+          WhatsApp standar dari Standar &amp; Template KGJ saat disimpan.
         </p>
         <FieldError message={state.errors.whatsappMessageTemplate} />
       </div>
@@ -533,6 +494,13 @@ function BranchProductForm({
             Pilih event standar khusus untuk tombol ini, atau ikuti event Meta
             default cabang.
           </p>
+          {["Purchase", "AddPaymentInfo"].includes(metaEventSelection) && (
+            <p className="mt-2 text-sm font-medium leading-6 text-destructive">
+              Tombol ini hanya membuka WhatsApp; pembayaran belum terjadi.
+              Purchase dan AddPaymentInfo untuk pembayaran nyata, jadi pilih
+              event lain kecuali memang sesuai.
+            </p>
+          )}
           <FieldError message={state.errors.metaEventName} />
         </div>
       )}

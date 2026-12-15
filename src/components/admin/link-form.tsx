@@ -29,13 +29,11 @@ const inputClass =
 export function LinkForm({
   link,
   branchId = null,
-  hasCustomLayout = false,
   stayOnPage = false,
   canManageMeta = false,
 }: {
   link: LinkRecord | null;
   branchId?: string | null;
-  hasCustomLayout?: boolean;
   stayOnPage?: boolean;
   canManageMeta?: boolean;
 }) {
@@ -65,8 +63,8 @@ export function LinkForm({
       <input type="hidden" name="sortOrder" value={link?.sortOrder ?? 0} />
       <div>
         <p className="text-sm leading-6 text-muted-foreground">
-          Tentukan label, tujuan, dan jenis tautan. Posisi diatur dari daftar
-          setelah tautan disimpan.
+          Tentukan label, tujuan, dan jenis tautan. Setelah disimpan, pilih
+          Tambahkan ke kanvas untuk menampilkannya di halaman.
         </p>
       </div>
       <div>
@@ -183,25 +181,6 @@ export function LinkForm({
             mengganti event custom lama atau mengikuti LinkClick bawaan.
           </p>
           <FieldError message={state.errors.metaEventName} />
-        </div>
-      )}
-      {hasCustomLayout && !link && (
-        <div>
-          <label htmlFor="layoutPlacement" className="font-medium">
-            Posisi awal di halaman
-          </label>
-          <select
-            id="layoutPlacement"
-            name="layoutPlacement"
-            defaultValue="end"
-            className={inputClass}
-          >
-            <option value="end">Paling bawah</option>
-            <option value="start">Paling atas</option>
-          </select>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Setelah disimpan, posisi tetap dapat diatur dari Susunan halaman.
-          </p>
         </div>
       )}
       <label className="flex min-h-11 items-center gap-3 border-t border-border pt-6 font-medium">

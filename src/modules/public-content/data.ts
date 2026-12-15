@@ -49,32 +49,6 @@ type BranchScope = Pick<
   | "logoPath"
 >;
 
-export async function loadBranchDirectory() {
-  const db = getDatabase();
-  const [settings, activeBranches] = await Promise.all([
-    db
-      .select({
-        siteName: siteSettings.siteName,
-        logoPath: siteSettings.logoPath,
-        privacyUrl: siteSettings.privacyUrl,
-      })
-      .from(siteSettings)
-      .limit(1),
-    db
-      .select({ name: branches.name, slug: branches.slug })
-      .from(branches)
-      .where(eq(branches.isActive, true))
-      .orderBy(asc(branches.sortOrder), asc(branches.name), asc(branches.id)),
-  ]);
-  if (!settings[0]) throw new Error("Public site settings are missing.");
-  return {
-    siteName: settings[0].siteName,
-    logoUrl: assetUrl(settings[0].logoPath),
-    privacyUrl: safeHref(settings[0].privacyUrl),
-    branches: activeBranches,
-  };
-}
-
 export async function loadDefaultLinkBioSlug() {
   const db = getDatabase();
   const [settings] = await db
@@ -100,7 +74,6 @@ export async function loadBranchPublicContent(
   slug: string,
   now = new Date(),
   includeInactive = false,
-  useBuilderDraft = false,
 ) {
   const [branch] = await getDatabase()
     .select({
@@ -123,16 +96,13 @@ export async function loadBranchPublicContent(
     )
     .limit(1);
 
-  return branch
-    ? loadScopedContent(now, branch, includeInactive, useBuilderDraft)
-    : null;
+  return branch ? loadScopedContent(now, branch, includeInactive) : null;
 }
 
 async function loadScopedContent(
   now: Date,
   branch: BranchScope,
   includeInactive = false,
-  useBuilderDraft = false,
 ) {
   const db = getDatabase();
   const [site] = await db
@@ -322,7 +292,6 @@ async function loadScopedContent(
       .orderBy(asc(pageBlocks.sortOrder), asc(pageBlocks.id)),
     db
       .select({
-        draftBlocks: branchPageBuilderLayouts.draftBlocks,
         publishedBlocks: branchPageBuilderLayouts.publishedBlocks,
         isPublished: branchPageBuilderLayouts.isPublished,
       })
@@ -495,16 +464,11 @@ async function loadScopedContent(
     pageBranch: { id: branch.id, name: branch.name, slug: branch.slug },
     // Preview and public page both show only complete blocks, so the
     // preview matches what visitors see.
-    builderBlocks:
-      builderLayouts[0]?.isPublished || useBuilderDraft
-        ? stripPageBuilderPrivateConfig(
-            completePageBuilderBlocks(
-              useBuilderDraft
-                ? builderLayouts[0]?.draftBlocks
-                : builderLayouts[0]?.publishedBlocks,
-            ),
-          )
-        : null,
+    builderBlocks: builderLayouts[0]?.isPublished
+      ? stripPageBuilderPrivateConfig(
+          completePageBuilderBlocks(builderLayouts[0].publishedBlocks),
+        )
+      : null,
   };
 }
 

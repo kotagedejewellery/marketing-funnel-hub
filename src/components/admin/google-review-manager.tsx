@@ -368,7 +368,7 @@ export function GoogleReviewManager({
           </form>
         ) : (
           <p className="text-sm font-medium text-muted-foreground">
-            Pengambilan review hanya untuk technical admin.
+            Pengambilan review hanya untuk admin teknis.
           </p>
         )}
       </div>

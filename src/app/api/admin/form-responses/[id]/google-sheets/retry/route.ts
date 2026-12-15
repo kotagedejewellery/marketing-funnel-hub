@@ -3,7 +3,10 @@ import * as z from "zod";
 import { getDatabase } from "@/lib/db/client";
 import { auditLogs } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server";
-import { requireAdmin } from "@/modules/admin/access";
+import {
+  adminSessionExpiredResponse,
+  getAdminForApi,
+} from "@/modules/admin/access";
 import { retryFailedGoogleSheetsFormSubmission } from "@/modules/form-submissions/delivery";
 
 export const runtime = "nodejs";
@@ -19,7 +22,8 @@ export async function POST(
     return Response.json({ ok: false }, { status: 403 });
   const params = paramsSchema.safeParse(await context.params);
   if (!params.success) return Response.json({ ok: false }, { status: 422 });
-  const profile = await requireAdmin();
+  const profile = await getAdminForApi();
+  if (!profile) return adminSessionExpiredResponse();
   const result = await retryFailedGoogleSheetsFormSubmission(params.data.id);
   await getDatabase()
     .insert(auditLogs)

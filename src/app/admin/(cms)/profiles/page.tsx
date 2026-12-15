@@ -51,9 +51,7 @@ export default async function ProfilesPage() {
                 {profile.displayName || "Tanpa nama tampilan"}
               </p>
               <p className="mt-2 text-sm text-muted-foreground">
-                {profile.role === "technical_admin"
-                  ? "Technical admin"
-                  : "Admin"}{" "}
+                {profile.role === "technical_admin" ? "Admin teknis" : "Admin"}{" "}
                 · {profile.isActive ? "Aktif" : "Nonaktif"}
               </p>
               <p className="mt-2 break-all text-xs text-muted-foreground">

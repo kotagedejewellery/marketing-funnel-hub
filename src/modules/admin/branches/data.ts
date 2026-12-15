@@ -50,6 +50,7 @@ export async function getAllBranches() {
   return rows.map(
     ({ isDefault, hasEvents, hasFormSubmissions, ...branch }) => ({
       ...branch,
+      isDefault,
       canDeactivate: branch.isActive && !isDefault,
       deletionBlockReason: branchDeletionBlockReason({
         isDefault,

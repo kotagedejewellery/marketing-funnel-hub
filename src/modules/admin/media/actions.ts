@@ -163,6 +163,13 @@ export async function copyTemplateLogo(
     return { ok: false, message: "Cabang tidak ditemukan." };
   }
   const templateLogoPath = site?.logoPath ?? null;
+  if (!templateLogoPath) {
+    return {
+      ok: false,
+      message:
+        "Standar & Template KGJ belum memiliki logo. Logo cabang tidak diubah.",
+    };
+  }
   if (existing.logoPath === templateLogoPath) {
     return { ok: true, message: "Logo sudah sama dengan template KGJ." };
   }

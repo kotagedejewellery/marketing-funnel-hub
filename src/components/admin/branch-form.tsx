@@ -89,7 +89,7 @@ export function BranchForm({ branch }: { branch: Branch | null }) {
       </div>
       <div>
         <label htmlFor="ctaLabel" className="font-medium">
-          Label CTA bawaan cabang (opsional)
+          Label tombol WhatsApp cabang
         </label>
         <input
           id="ctaLabel"
@@ -119,7 +119,7 @@ export function BranchForm({ branch }: { branch: Branch | null }) {
         type="submit"
         disabled={pending}
         aria-busy={pending || undefined}
-        className="min-h-11 bg-primary px-5 font-medium text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+        className="min-h-11 rounded-full bg-primary px-5 font-medium text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
       >
         {pending
           ? "Menyimpan..."

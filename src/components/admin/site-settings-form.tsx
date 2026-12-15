@@ -39,8 +39,9 @@ export function SiteSettingsForm({
   return (
     <form action={action} className="space-y-6">
       <p className="text-sm leading-6 text-muted-foreground">
-        Nilai ini disalin ke halaman cabang baru. Halaman yang sudah ada tidak
-        berubah.
+        Nilai di bagian ini disalin ke halaman cabang baru; halaman yang sudah
+        ada tidak berubah. Pengaturan yang berlaku langsung dikelompokkan di
+        bagian akhir.
       </p>
       <div className="mt-7 grid gap-6 lg:grid-cols-2">
         <div>
@@ -74,8 +75,8 @@ export function SiteSettingsForm({
       <fieldset className="mt-6 space-y-3 border-t border-border pt-6">
         <legend className="font-serif text-xl">Tampilan profil standar</legend>
         <p className="text-sm leading-6 text-muted-foreground">
-          Cabang dapat mengikuti, menampilkan, atau menyembunyikan setiap elemen
-          ini secara mandiri.
+          Disalin ke cabang baru; setelah itu setiap cabang mengatur tampil atau
+          sembunyi sendiri.
         </p>
         <ProfileVisibilityCheckbox
           id="showProfileName"
@@ -98,29 +99,6 @@ export function SiteSettingsForm({
       </fieldset>
       <div className="mt-6 space-y-6">
         <div>
-          <label htmlFor="defaultLinkBioBranchId" className="font-medium">
-            Halaman utama Link Bio
-          </label>
-          <select
-            id="defaultLinkBioBranchId"
-            name="defaultLinkBioBranchId"
-            defaultValue={settings.defaultLinkBioBranchId ?? ""}
-            className={inputClass}
-          >
-            <option value="">Belum ditentukan</option>
-            {activeBranches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.name} (/{branch.slug})
-              </option>
-            ))}
-          </select>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Kunjungan ke alamat utama Link Bio akan diteruskan ke cabang ini.
-            Kontennya tetap dikelola pada halaman cabang tersebut.
-          </p>
-          <FieldError message={state.errors.defaultLinkBioBranchId} />
-        </div>
-        <div>
           <label htmlFor="introduction" className="font-medium">
             Deskripsi standar
           </label>
@@ -133,21 +111,6 @@ export function SiteSettingsForm({
             maxLength={1000}
           />
           <FieldError message={state.errors.introduction} />
-        </div>
-        <div>
-          <label htmlFor="privacyUrl" className="font-medium">
-            URL kebijakan privasi KGJ
-          </label>
-          <input
-            id="privacyUrl"
-            name="privacyUrl"
-            type="url"
-            defaultValue={settings.privacyUrl ?? ""}
-            className={inputClass}
-            maxLength={2048}
-            placeholder="https://..."
-          />
-          <FieldError message={state.errors.privacyUrl} />
         </div>
       </div>
       <div className="mt-8 border-t border-border pt-8">
@@ -191,12 +154,64 @@ export function SiteSettingsForm({
           <FieldError message={state.errors.defaultCtaLabel} />
         </div>
       </div>
+      <div className="mt-8 border-t border-border pt-8">
+        <h3 className="font-serif text-2xl">
+          Berlaku langsung untuk semua halaman
+        </h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Dua pengaturan ini tidak disalin; perubahannya langsung tampil di Link
+          Bio yang sudah ada.
+        </p>
+      </div>
+      <div className="mt-6 space-y-6">
+        <div>
+          <label htmlFor="defaultLinkBioBranchId" className="font-medium">
+            Halaman utama Link Bio
+          </label>
+          <select
+            id="defaultLinkBioBranchId"
+            name="defaultLinkBioBranchId"
+            defaultValue={settings.defaultLinkBioBranchId ?? ""}
+            className={inputClass}
+          >
+            <option value="">Belum ditentukan</option>
+            {activeBranches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name} (/{branch.slug})
+              </option>
+            ))}
+          </select>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Alamat utama Link Bio (/) menampilkan halaman cabang ini. Kontennya
+            tetap dikelola pada halaman cabang tersebut.
+          </p>
+          <FieldError message={state.errors.defaultLinkBioBranchId} />
+        </div>
+        <div>
+          <label htmlFor="privacyUrl" className="font-medium">
+            URL kebijakan privasi KGJ
+          </label>
+          <input
+            id="privacyUrl"
+            name="privacyUrl"
+            type="url"
+            defaultValue={settings.privacyUrl ?? ""}
+            className={inputClass}
+            maxLength={2048}
+            placeholder="https://..."
+          />
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Tampil di footer semua Link Bio dan pengingat Form.
+          </p>
+          <FieldError message={state.errors.privacyUrl} />
+        </div>
+      </div>
       <FormFeedback state={state} pending={pending} />
       <button
         type="submit"
         disabled={pending}
         aria-busy={pending || undefined}
-        className="mt-6 min-h-12 cursor-pointer bg-primary px-6 font-semibold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-50"
+        className="mt-6 min-h-12 cursor-pointer rounded-full bg-primary px-6 font-semibold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-50"
       >
         {pending ? "Menyimpan..." : "Simpan standar KGJ"}
       </button>

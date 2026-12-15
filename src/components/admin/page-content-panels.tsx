@@ -138,7 +138,6 @@ export function PageLinks({
           <LinkForm
             link={null}
             branchId={branchId}
-            hasCustomLayout={hasCustomLayout}
             canManageMeta={canManageMeta}
             stayOnPage
           />

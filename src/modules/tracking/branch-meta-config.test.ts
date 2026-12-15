@@ -6,6 +6,7 @@ vi.mock("@/lib/env/server", () => ({
   serverEnv: {
     NEXT_PUBLIC_META_PIXEL_ID: "987654321",
     META_TRACKING_CONFIG_ENCRYPTION_KEY: "a".repeat(64),
+    META_CAPI_ACCESS_TOKEN: "global-server-token",
   },
 }));
 
@@ -15,6 +16,7 @@ import {
   encryptMetaCapiToken,
   isMetaCapiTokenDecryptable,
   loadFormMetaTrackingConfig,
+  loadStoredBranchMetaSecrets,
 } from "./branch-meta-config";
 import { getDatabase } from "@/lib/db/client";
 
@@ -50,6 +52,55 @@ describe("branch Meta tracking configuration", () => {
       loadFormMetaTrackingConfig("branch", "form", { mode: "disabled" }),
     ).resolves.toMatchObject({ pixelId: null, capiAccessToken: null });
   });
+  it("returns only credentials stored on the branch, never the global server token", async () => {
+    const limit = vi.fn();
+    vi.mocked(getDatabase).mockReturnValue({
+      select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
+    } as unknown as ReturnType<typeof getDatabase>);
+
+    limit.mockResolvedValueOnce([
+      {
+        mode: "inherit",
+        capiAccessTokenEncrypted: null,
+        capiTestEventCodeEncrypted: encryptMetaCapiToken("TEST123"),
+      },
+    ]);
+    await expect(loadStoredBranchMetaSecrets("branch-1")).resolves.toEqual({
+      capiAccessToken: null,
+      capiTestEventCode: "TEST123",
+    });
+
+    limit.mockResolvedValueOnce([]);
+    await expect(loadStoredBranchMetaSecrets("branch-1")).resolves.toEqual({
+      capiAccessToken: null,
+      capiTestEventCode: null,
+    });
+
+    limit.mockResolvedValueOnce([
+      {
+        mode: "custom",
+        capiAccessTokenEncrypted: encryptMetaCapiToken("branch-own-token-123"),
+        capiTestEventCodeEncrypted: null,
+      },
+    ]);
+    await expect(loadStoredBranchMetaSecrets("branch-1")).resolves.toEqual({
+      capiAccessToken: "branch-own-token-123",
+      capiTestEventCode: null,
+    });
+
+    limit.mockResolvedValueOnce([
+      {
+        mode: "custom",
+        capiAccessTokenEncrypted: "corrupted.value.here",
+        capiTestEventCodeEncrypted: null,
+      },
+    ]);
+    await expect(loadStoredBranchMetaSecrets("branch-1")).resolves.toEqual({
+      capiAccessToken: null,
+      capiTestEventCode: null,
+    });
+  });
+
   it("uses the global pixel when a branch inherits configuration", () => {
     expect(browserMetaTrackingConfig(null)).toEqual({
       pixelId: "987654321",

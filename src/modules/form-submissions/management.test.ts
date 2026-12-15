@@ -13,8 +13,74 @@ vi.mock("./crypto", () => crypto);
 
 import {
   backfillFormResponseIdentity,
+  getFormResponseDetail,
   parseFormResponseFilters,
+  responseIdentityConfiguration,
 } from "./management";
+
+const formBlockId = "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4";
+
+function formBlock(responseIdentity?: { nameField: string }) {
+  return {
+    id: formBlockId,
+    type: "form",
+    title: "Konsultasi",
+    description: "",
+    submitLabel: "Kirim",
+    privacyNotice: "Data disimpan KGJ.",
+    assignmentId: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+    ...(responseIdentity && { responseIdentity }),
+    fields: [
+      {
+        id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        name: "nama",
+        label: "Nama lengkap",
+        type: "text",
+        placeholder: "",
+        help: "",
+        required: true,
+        options: [],
+      },
+    ],
+    width: "full",
+    isVisible: true,
+  };
+}
+
+describe("response identity configuration", () => {
+  it("tells apart a configured, unconfigured, old-draft-only, and removed Form", () => {
+    const configured = formBlock({ nameField: "nama" });
+    const plain = formBlock();
+
+    expect(
+      responseIdentityConfiguration(
+        { publishedBlocks: [configured], draftBlocks: [configured] },
+        formBlockId,
+      ),
+    ).toBe("ready");
+    expect(
+      responseIdentityConfiguration(
+        { publishedBlocks: [plain], draftBlocks: [configured] },
+        formBlockId,
+      ),
+    ).toBe("needs_publish");
+    expect(
+      responseIdentityConfiguration(
+        { publishedBlocks: [plain], draftBlocks: [plain] },
+        formBlockId,
+      ),
+    ).toBe("needs_setup");
+    expect(
+      responseIdentityConfiguration(
+        { publishedBlocks: [], draftBlocks: [] },
+        formBlockId,
+      ),
+    ).toBe("form_removed");
+    expect(responseIdentityConfiguration(undefined, formBlockId)).toBe(
+      "form_removed",
+    );
+  });
+});
 
 describe("form response filters", () => {
   it("keeps valid filters and defaults the first page", () => {
@@ -201,5 +267,45 @@ describe("form response filters", () => {
     });
     expect(update).toHaveBeenCalledTimes(1);
     expect(insert).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("form response detail", () => {
+  it("records who opened a response without copying its answers into the audit log", async () => {
+    const { getDatabase } = await import("@/lib/db/client");
+    const { requireAdmin } = await import("@/modules/admin/access");
+    vi.mocked(requireAdmin).mockResolvedValue({ id: "admin-1" } as never);
+    vi.mocked(crypto.decryptFormValues).mockReturnValue({ nama: "Minko" });
+    const values = vi.fn().mockResolvedValue(undefined);
+    const insert = vi.fn(() => ({ values }));
+    const responseId = "8f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4";
+    const detailQuery = {
+      from: () => detailQuery,
+      where: () => detailQuery,
+      limit: vi.fn().mockResolvedValue([
+        {
+          id: responseId,
+          formTitle: "Konsultasi",
+          formSchema: { fields: formBlock().fields },
+          valuesEncrypted: "submission-encrypted",
+        },
+      ]),
+    };
+    vi.mocked(getDatabase).mockReturnValue({
+      select: vi.fn().mockReturnValue(detailQuery),
+      insert,
+    } as never);
+
+    await expect(getFormResponseDetail(responseId)).resolves.toMatchObject({
+      values: [{ label: "Nama lengkap", value: "Minko" }],
+    });
+    expect(values).toHaveBeenCalledWith({
+      adminId: "admin-1",
+      action: "view",
+      entityType: "form_submissions",
+      entityId: responseId,
+      changes: null,
+    });
+    expect(JSON.stringify(values.mock.calls)).not.toContain("Minko");
   });
 });

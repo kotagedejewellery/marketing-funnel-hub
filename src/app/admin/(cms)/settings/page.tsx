@@ -25,7 +25,8 @@ export default async function SettingsPage() {
       <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">
         Template untuk halaman cabang baru. Saat cabang dibuat, nilai di sini
         disalin ke halamannya; perubahan di sini tidak mengubah halaman yang
-        sudah ada.
+        sudah ada, kecuali halaman utama Link Bio dan URL kebijakan privasi yang
+        berlaku langsung.
       </p>
       <div className="mt-8 grid gap-4 xl:grid-cols-2">
         <section

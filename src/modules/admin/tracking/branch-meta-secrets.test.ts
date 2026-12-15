@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireTechnicalAdmin: vi.fn(),
-  loadServerMetaTrackingConfig: vi.fn(),
+  loadStoredBranchMetaSecrets: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -10,7 +10,7 @@ vi.mock("@/modules/admin/access", () => ({
   requireTechnicalAdmin: mocks.requireTechnicalAdmin,
 }));
 vi.mock("@/modules/tracking/branch-meta-config", () => ({
-  loadServerMetaTrackingConfig: mocks.loadServerMetaTrackingConfig,
+  loadStoredBranchMetaSecrets: mocks.loadStoredBranchMetaSecrets,
 }));
 
 import { getBranchMetaTrackingSecretsForTechnicalAdmin } from "./branch-meta-secrets";
@@ -20,7 +20,7 @@ describe("getBranchMetaTrackingSecretsForTechnicalAdmin", () => {
 
   it("returns stored CAPI values only after the technical-admin check", async () => {
     mocks.requireTechnicalAdmin.mockResolvedValue({ id: "admin-1" });
-    mocks.loadServerMetaTrackingConfig.mockResolvedValue({
+    mocks.loadStoredBranchMetaSecrets.mockResolvedValue({
       capiAccessToken: "capi-token",
       capiTestEventCode: "TEST123",
     });
@@ -32,7 +32,7 @@ describe("getBranchMetaTrackingSecretsForTechnicalAdmin", () => {
       capiTestEventCode: "TEST123",
     });
     expect(mocks.requireTechnicalAdmin).toHaveBeenCalledOnce();
-    expect(mocks.loadServerMetaTrackingConfig).toHaveBeenCalledWith("branch-1");
+    expect(mocks.loadStoredBranchMetaSecrets).toHaveBeenCalledWith("branch-1");
   });
 
   it("does not load stored values when the technical-admin check rejects", async () => {
@@ -41,6 +41,6 @@ describe("getBranchMetaTrackingSecretsForTechnicalAdmin", () => {
     await expect(
       getBranchMetaTrackingSecretsForTechnicalAdmin("branch-1"),
     ).rejects.toThrow("forbidden");
-    expect(mocks.loadServerMetaTrackingConfig).not.toHaveBeenCalled();
+    expect(mocks.loadStoredBranchMetaSecrets).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { after } from "next/server";
 import { randomUUID } from "node:crypto";
 
 import { getDatabase } from "@/lib/db/client";
@@ -250,10 +251,14 @@ export async function POST(
       "Form belum dapat disimpan. Coba lagi.",
     );
   }
-  if (googleSheetsDeliveryId)
-    await deliverGoogleSheetsFormSubmission(googleSheetsDeliveryId).catch(
-      () => undefined,
+  // Google Sheets runs after the visitor has the WhatsApp link. A delivery
+  // that never runs stays pending and can be retried from Form responses.
+  if (googleSheetsDeliveryId) {
+    const deliveryId = googleSheetsDeliveryId;
+    after(() =>
+      deliverGoogleSheetsFormSubmission(deliveryId).catch(() => undefined),
     );
+  }
   const destination = resolveWhatsappCta({
     number: branch.whatsappNumber,
     product: assignment.name,

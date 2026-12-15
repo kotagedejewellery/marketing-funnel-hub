@@ -1,7 +1,10 @@
 import * as z from "zod";
 
 import { serverEnv } from "@/lib/env/server";
-import { requireAdmin } from "@/modules/admin/access";
+import {
+  adminSessionExpiredResponse,
+  getAdminForApi,
+} from "@/modules/admin/access";
 import { inspectGoogleSheetsDestination } from "@/modules/form-submissions/google-sheets";
 
 export const runtime = "nodejs";
@@ -21,7 +24,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: false }, { status: 403 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ ok: false }, { status: 422 });
-  await requireAdmin();
+  if (!(await getAdminForApi())) return adminSessionExpiredResponse();
   const result = await inspectGoogleSheetsDestination(input.data);
   return Response.json(result, {
     status: result.ok ? 200 : 409,

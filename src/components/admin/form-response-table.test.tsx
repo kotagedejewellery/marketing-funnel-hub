@@ -258,7 +258,7 @@ describe("FormResponseTable", () => {
     ).toBeVisible();
   });
 
-  it("asks an admin to publish configured identity before offering a backfill", () => {
+  it("asks an admin to resolve the old draft before offering a backfill", () => {
     render(
       <FormResponseTable
         filters={{
@@ -295,13 +295,170 @@ describe("FormResponseTable", () => {
     );
 
     expect(
-      screen.getAllByRole("link", { name: "Terbitkan identitas Form" })[0],
+      screen.getAllByRole("link", {
+        name: "Selesaikan draft lama di Builder",
+      })[0],
     ).toHaveAttribute(
       "href",
       "/admin/branches/3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4/link-bio?form=5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
     );
     expect(
       screen.queryByRole("button", { name: "Tampilkan pengisi di daftar" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets the admin return to the first page after paging forward", () => {
+    render(
+      <FormResponseTable
+        filters={{
+          branchId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          formId: null,
+          productBranchId: null,
+          start: null,
+          end: null,
+          whatsappStatus: null,
+          cursor: "cursor-2",
+          page: 1,
+        }}
+        total={0}
+        summary={{ submitted: 0, continued: 0 }}
+        pageCount={1}
+        rows={[]}
+        branches={[]}
+        forms={[]}
+        products={[]}
+        filterError={false}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Halaman pertama" }),
+    ).toHaveAttribute(
+      "href",
+      "?branchId=3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4&page=1",
+    );
+  });
+
+  it("explains an empty contact search instead of suggesting filters", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, rows: [] }), { status: 200 }),
+      );
+    render(
+      <FormResponseTable
+        filters={{
+          branchId: null,
+          formId: null,
+          productBranchId: null,
+          start: null,
+          end: null,
+          whatsappStatus: null,
+          page: 1,
+        }}
+        total={0}
+        summary={{ submitted: 0, continued: 0 }}
+        pageCount={1}
+        rows={[]}
+        branches={[]}
+        forms={[]}
+        products={[]}
+        filterError={false}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Cari nomor atau email pengisi"), {
+      target: { value: "08123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cari kontak" }));
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Tidak ada respons dengan kontak ini",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Ubah filter/)).not.toBeInTheDocument();
+  });
+
+  it("tells the admin to sign in again when the session has ended", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: false }), { status: 401 }),
+      );
+    render(
+      <FormResponseTable
+        filters={{
+          branchId: null,
+          formId: null,
+          productBranchId: null,
+          start: null,
+          end: null,
+          whatsappStatus: null,
+          page: 1,
+        }}
+        total={0}
+        summary={{ submitted: 0, continued: 0 }}
+        pageCount={1}
+        rows={[]}
+        branches={[]}
+        forms={[]}
+        products={[]}
+        filterError={false}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Cari nomor atau email pengisi"), {
+      target: { value: "08123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cari kontak" }));
+
+    expect(
+      await screen.findByText(
+        "Sesi berakhir. Muat ulang halaman lalu masuk lagi untuk melanjutkan.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("says the Form was removed instead of linking to a missing block", () => {
+    render(
+      <FormResponseTable
+        filters={{
+          branchId: null,
+          formId: null,
+          productBranchId: null,
+          start: null,
+          end: null,
+          whatsappStatus: null,
+          page: 1,
+        }}
+        total={1}
+        summary={{ submitted: 1, continued: 0 }}
+        pageCount={1}
+        rows={[
+          {
+            id: "0c6b5a8d-c36b-43d6-a183-876aaea89eb1",
+            branchId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            formBlockId: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            submittedAt: new Date("2026-11-17T00:00:00Z"),
+            whatsappContinuedAt: null,
+            formTitle: "Konsultasi",
+            branchName: "KGJ Pusat",
+            productName: "Cincin",
+            identityConfiguration: "form_removed",
+            googleSheetsStatus: null,
+          },
+        ]}
+        branches={[]}
+        forms={[]}
+        products={[]}
+        filterError={false}
+      />,
+    );
+
+    expect(screen.getAllByText("Form sudah dihapus")[0]).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: /identitas Form|draft lama/ }),
     ).not.toBeInTheDocument();
   });
 

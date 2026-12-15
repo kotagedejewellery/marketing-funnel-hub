@@ -1,13 +1,29 @@
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
-import { events } from "@/lib/db/schema";
+import { branches, branchMetaTrackingConfigs, events } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server";
 import { requireTechnicalAdmin } from "@/modules/admin/access";
 
 export default async function DiagnosticsPage() {
   await requireTechnicalAdmin();
-  const [result] = await getDatabase().select({ value: count() }).from(events);
+  const db = getDatabase();
+  const [[result], metaModes] = await Promise.all([
+    db.select({ value: count() }).from(events),
+    db
+      .select({ mode: branchMetaTrackingConfigs.mode, value: count() })
+      .from(branches)
+      .leftJoin(
+        branchMetaTrackingConfigs,
+        eq(branchMetaTrackingConfigs.branchId, branches.id),
+      )
+      .where(eq(branches.isActive, true))
+      .groupBy(branchMetaTrackingConfigs.mode),
+  ]);
+  const branchesInMode = (mode: "inherit" | "custom" | "disabled") =>
+    metaModes
+      .filter((row) => (row.mode ?? "inherit") === mode)
+      .reduce((total, row) => total + row.value, 0);
   const rows = [
     ["Environment", serverEnv.NEXT_PUBLIC_APP_ENV],
     [
@@ -25,10 +41,14 @@ export default async function DiagnosticsPage() {
         ? "Jalur kode aktif; verifikasi penyedia masih diperlukan"
         : "Tidak dikirim dari lokal",
     ],
+    [
+      "Meta per halaman aktif",
+      `Ikuti global: ${branchesInMode("inherit")} · Khusus cabang: ${branchesInMode("custom")} · Nonaktif: ${branchesInMode("disabled")}`,
+    ],
   ];
   return (
     <div>
-      <h1 className="font-serif text-4xl">Diagnostik teknis</h1>
+      <h1 className="font-serif text-4xl sm:text-5xl">Diagnostik</h1>
       <p className="mt-3 max-w-2xl text-muted-foreground">
         Ringkasan konfigurasi aplikasi tanpa menampilkan token atau kredensial.
         Status pengiriman penyedia tetap perlu diverifikasi di Meta Events

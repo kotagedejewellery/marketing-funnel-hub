@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
-  requireAdmin: vi.fn(),
+  getAdminForApi: vi.fn(),
   prepareFormSheet: vi.fn(),
 }));
 vi.mock("@/lib/env/server", () => ({
   serverEnv: { NEXT_PUBLIC_SITE_URL: "https://kgj.test" },
 }));
-vi.mock("@/modules/admin/access", () => ({ requireAdmin: mocks.requireAdmin }));
+vi.mock("@/modules/admin/access", () => ({
+  getAdminForApi: mocks.getAdminForApi,
+  adminSessionExpiredResponse: () =>
+    Response.json({ ok: false }, { status: 401 }),
+}));
 vi.mock("@/modules/form-submissions/sheet-setup", () => ({
   prepareFormSheet: mocks.prepareFormSheet,
 }));
@@ -21,7 +25,10 @@ const payload = {
 };
 
 describe("POST Google Sheets setup", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getAdminForApi.mockResolvedValue({ id: "admin-1" });
+  });
   it("rejects another origin before accessing the sheet", async () => {
     const response = await POST(
       new Request("https://kgj.test/api/admin/forms/google-sheets/setup", {
@@ -34,16 +41,15 @@ describe("POST Google Sheets setup", () => {
     expect(mocks.prepareFormSheet).not.toHaveBeenCalled();
   });
   it("requires an admin before preparing headers", async () => {
-    mocks.requireAdmin.mockRejectedValueOnce(new Error("not authorized"));
-    await expect(
-      POST(
-        new Request("https://kgj.test/api/admin/forms/google-sheets/setup", {
-          method: "POST",
-          headers: { origin: "https://kgj.test" },
-          body: JSON.stringify(payload),
-        }),
-      ),
-    ).rejects.toThrow("not authorized");
+    mocks.getAdminForApi.mockResolvedValueOnce(null);
+    const response = await POST(
+      new Request("https://kgj.test/api/admin/forms/google-sheets/setup", {
+        method: "POST",
+        headers: { origin: "https://kgj.test" },
+        body: JSON.stringify(payload),
+      }),
+    );
+    expect(response.status).toBe(401);
     expect(mocks.prepareFormSheet).not.toHaveBeenCalled();
   });
   it("reports a sanitized conflict", async () => {

@@ -9,16 +9,33 @@ const actionLabels: Record<string, string> = {
   deactivate: "Dinonaktifkan",
   assign: "Ditambahkan",
   unassign: "Dilepas",
+  delete: "Dihapus",
+  export: "Diekspor",
+  import: "Diimpor",
+  retry: "Dicoba ulang",
+  backfill: "Identitas diterapkan",
 };
 
 const entityLabels: Record<string, string> = {
-  site_settings: "Pengaturan situs",
-  content_sections: "Konten halaman",
+  site_settings: "Standar & Template KGJ",
+  content_sections: "Section halaman",
   campaigns: "Kampanye",
-  products: "Produk",
+  products: "Jenis produk",
   branches: "Cabang",
-  product_branches: "Cabang produk",
+  branch_page: "Profil halaman cabang",
+  branch_page_builder: "Builder Link Bio",
+  product_branches: "Tombol WhatsApp",
   links: "Tautan",
+  faqs: "FAQ",
+  gallery_items: "Galeri",
+  branch_google_reviews: "Ulasan Google",
+  branch_review_sources: "Sumber ulasan",
+  branch_meta_tracking_configs: "Meta Pixel & CAPI",
+  form_meta_tracking: "Meta Form",
+  form_submissions: "Respons Form",
+  form_submission_delivery: "Pengiriman Google Sheets",
+  form_submission_identity: "Identitas respons",
+  analytics_events: "Analytics",
   admin_profiles: "Profil admin",
 };
 
@@ -33,8 +50,8 @@ export default async function AdminDashboardPage() {
             Dashboard
           </h1>
           <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">
-            Kelola Link Bio tiap cabang dari satu CMS. Alamat utama hanya
-            membantu pengunjung memilih cabang.
+            Kelola Link Bio tiap cabang dari satu CMS. Alamat utama (/)
+            menampilkan cabang yang dipilih di Standar &amp; Template KGJ.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
@@ -48,7 +65,7 @@ export default async function AdminDashboardPage() {
             href="/"
             className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
-            Lihat daftar cabang publik
+            Lihat Link Bio utama
           </Link>
         </div>
       </div>
@@ -67,7 +84,7 @@ export default async function AdminDashboardPage() {
         />
         <Summary
           href="/admin/link-bio"
-          label="Cabang aktif"
+          label="Halaman Link Bio aktif"
           value={String(dashboard.activeBranches)}
           action="Pilih halaman cabang"
           className="bg-card md:col-span-3"

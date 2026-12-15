@@ -1,58 +1,7 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 
-import { CampaignForm } from "@/components/admin/campaign-form";
-import { FormDialog } from "@/components/admin/form-dialog";
-import { MediaUploadField } from "@/components/admin/media-upload-field";
-import { serverEnv } from "@/lib/env/server";
-import { getCampaign } from "@/modules/admin/campaigns/data";
-import { publicAssetUrl } from "@/modules/public-content/links";
-
-export default async function EditCampaignPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const campaign = await getCampaign((await params).id);
-
-  return (
-    <div>
-      <Link
-        href={
-          campaign.branchId
-            ? `/admin/branches/${campaign.branchId}/link-bio`
-            : "/admin/campaigns"
-        }
-        className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-      >
-        Kembali ke kampanye
-      </Link>
-      <p className="mt-6 text-xs font-semibold tracking-[0.18em] text-[var(--kgj-accent)] uppercase">
-        Promosi / Editor
-      </p>
-      <h1 className="mt-3 font-serif text-4xl sm:text-5xl">Edit kampanye</h1>
-      <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">
-        Perbarui konten dan jadwal kampanye yang sudah ada.
-      </p>
-      <div className="mt-8">
-        <FormDialog
-          title={`Edit ${campaign.name}`}
-          triggerLabel="Edit kampanye"
-          primary
-        >
-          <CampaignForm campaign={campaign} />
-        </FormDialog>
-      </div>
-      <div className="mt-8">
-        <MediaUploadField
-          entityType="campaign"
-          entityId={campaign.id}
-          label="Banner kampanye"
-          previewUrl={publicAssetUrl(
-            serverEnv.MEDIA_PUBLIC_BASE_URL,
-            campaign.bannerPath,
-          )}
-        />
-      </div>
-    </div>
-  );
+// Global links and campaigns are no longer shown publicly; each branch
+// manages its own in the Link Bio builder. Stored rows are kept.
+export default function FormerCampaignPage() {
+  redirect("/admin/link-bio");
 }

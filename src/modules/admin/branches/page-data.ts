@@ -1,10 +1,11 @@
 import "server-only";
 
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq } from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
 import { serverEnv } from "@/lib/env/server";
 import {
+  branches,
   campaigns,
   branchGoogleReviews,
   branchMetaTrackingConfigs,
@@ -68,6 +69,7 @@ export async function getBranchPageSettings(id: string) {
     reviewSourceRows,
     branchReviews,
     productRows,
+    liveBranchCountRows,
     assignmentRows,
     metaTrackingRows,
     pageBlockRows,
@@ -116,6 +118,14 @@ export async function getBranchPageSettings(id: string) {
       .from(products)
       .orderBy(asc(products.sortOrder), asc(products.name)),
     db
+      .select({ productId: productBranches.productId, value: count() })
+      .from(productBranches)
+      .innerJoin(branches, eq(productBranches.branchId, branches.id))
+      .where(
+        and(eq(productBranches.isActive, true), eq(branches.isActive, true)),
+      )
+      .groupBy(productBranches.productId),
+    db
       .select({
         id: productBranches.id,
         productId: productBranches.productId,
@@ -158,7 +168,10 @@ export async function getBranchPageSettings(id: string) {
       .where(eq(branchPageBuilderLayouts.branchId, branch.id))
       .limit(1),
     db
-      .select({ privacyUrl: siteSettings.privacyUrl })
+      .select({
+        privacyUrl: siteSettings.privacyUrl,
+        logoPath: siteSettings.logoPath,
+      })
       .from(siteSettings)
       .limit(1),
   ]);
@@ -171,9 +184,13 @@ export async function getBranchPageSettings(id: string) {
       : metaTrackingRows[0]?.mode === "disabled"
         ? "disabled"
         : "inherit";
+  const liveBranchCountByProductId = new Map(
+    liveBranchCountRows.map((row) => [row.productId, row.value]),
+  );
   const branchProducts = productRows
     .map((product) => ({
       ...product,
+      liveBranchCount: liveBranchCountByProductId.get(product.id) ?? 0,
       assignment: assignmentByProductId.get(product.id) ?? null,
     }))
     .sort((a, b) => {
@@ -298,6 +315,7 @@ export async function getBranchPageSettings(id: string) {
   }
   return {
     branch,
+    templateLogoPath: siteSettingsRows[0]?.logoPath ?? null,
     sections: sections.map(withSectionLabel),
     campaigns: branchCampaigns,
     links: branchLinks,

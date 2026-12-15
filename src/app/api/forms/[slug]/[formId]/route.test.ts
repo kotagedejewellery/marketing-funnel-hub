@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   hashFormContinuationToken: vi.fn(() => "continuation-hash"),
   createFormContinuationToken: vi.fn(() => "continuation-token"),
   canSubmitForm: vi.fn(() => true),
+  afterResponse: [] as Array<() => unknown>,
+}));
+
+vi.mock("next/server", () => ({
+  after: (callback: () => unknown) => mocks.afterResponse.push(callback),
 }));
 
 vi.mock("@/lib/db/client", () => ({ getDatabase: mocks.getDatabase }));
@@ -48,6 +53,7 @@ function readRows(rows: unknown[]) {
 describe("POST /api/forms/[slug]/[formId]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.afterResponse.length = 0;
   });
 
   it("keeps the KGJ submission and WhatsApp response when Google Sheets fails", async () => {
@@ -164,6 +170,9 @@ describe("POST /api/forms/[slug]/[formId]", () => {
         }),
       }),
     );
+    // The visitor gets WhatsApp before Google Sheets is contacted.
+    expect(mocks.deliverGoogleSheetsFormSubmission).not.toHaveBeenCalled();
+    await Promise.all(mocks.afterResponse.map((callback) => callback()));
     expect(mocks.deliverGoogleSheetsFormSubmission).toHaveBeenCalledWith(
       deliveryId,
     );

@@ -242,6 +242,57 @@ export async function deactivateBranch(
   }
 }
 
+export async function activateBranch(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const profile = await requireAdmin();
+  const parsed = branchIdSchema.safeParse({ id: formData.get("id") });
+  if (!parsed.success) return { message: "Halaman tidak valid.", errors: {} };
+
+  try {
+    const result = await getDatabase().transaction(async (tx) => {
+      const [branch] = await tx
+        .select({
+          id: branches.id,
+          slug: branches.slug,
+          isActive: branches.isActive,
+        })
+        .from(branches)
+        .where(eq(branches.id, parsed.data.id))
+        .limit(1);
+      if (!branch) return null;
+      if (branch.isActive) return { slug: branch.slug, alreadyActive: true };
+      await tx
+        .update(branches)
+        .set({ isActive: true, updatedAt: new Date() })
+        .where(eq(branches.id, branch.id));
+      await tx.insert(auditLogs).values({
+        adminId: profile.id,
+        action: "activate",
+        entityType: "branches",
+        entityId: branch.id,
+        changes: { field: "isActive", value: true },
+      });
+      return { slug: branch.slug, alreadyActive: false };
+    });
+    if (!result) return { message: "Halaman tidak ditemukan.", errors: {} };
+
+    revalidatePath("/");
+    revalidatePath(`/${result.slug}`);
+    revalidatePath("/admin/link-bio");
+    return {
+      message: result.alreadyActive
+        ? "Halaman sudah aktif."
+        : "Halaman Link Bio diaktifkan kembali.",
+      errors: {},
+      ok: true,
+    };
+  } catch {
+    return { message: "Halaman belum dapat diaktifkan.", errors: {} };
+  }
+}
+
 export async function deleteBranch(
   _previous: ActionState,
   formData: FormData,

@@ -156,6 +156,44 @@ export function browserMetaTrackingConfig(
   };
 }
 
+function decryptStoredCredential(value: string | null) {
+  if (!value) return null;
+  try {
+    return decryptMetaCapiToken(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Credentials stored on the branch itself, for the technical-admin CMS form.
+ * Unlike the runtime loader, an inheriting branch never receives the global
+ * server token here.
+ */
+export async function loadStoredBranchMetaSecrets(branchId: string) {
+  const [config] = await getDatabase()
+    .select({
+      mode: branchMetaTrackingConfigs.mode,
+      capiAccessTokenEncrypted:
+        branchMetaTrackingConfigs.capiAccessTokenEncrypted,
+      capiTestEventCodeEncrypted:
+        branchMetaTrackingConfigs.capiTestEventCodeEncrypted,
+    })
+    .from(branchMetaTrackingConfigs)
+    .where(eq(branchMetaTrackingConfigs.branchId, branchId))
+    .limit(1);
+
+  return {
+    capiAccessToken:
+      config?.mode === "custom"
+        ? decryptStoredCredential(config.capiAccessTokenEncrypted)
+        : null,
+    capiTestEventCode: decryptStoredCredential(
+      config?.capiTestEventCodeEncrypted ?? null,
+    ),
+  };
+}
+
 export async function loadServerMetaTrackingConfig(
   branchId: string,
 ): Promise<ServerMetaTrackingConfig> {

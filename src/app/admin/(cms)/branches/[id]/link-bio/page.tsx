@@ -39,6 +39,7 @@ export default async function BranchLinkBioPage({
   const isTechnicalAdmin = profile.role === "technical_admin";
   const {
     branch,
+    templateLogoPath,
     sections,
     campaigns,
     gallery,
@@ -75,7 +76,7 @@ export default async function BranchLinkBioPage({
           </Link>{" "}
           <p className="mt-2 text-sm text-muted-foreground">
             {" "}
-            Halaman publik: /{branch.slug} ?? WhatsApp:{" "}
+            Halaman publik: /{branch.slug} · WhatsApp:{" "}
             {branch.whatsappNumber}{" "}
           </p>{" "}
         </div>{" "}
@@ -83,11 +84,11 @@ export default async function BranchLinkBioPage({
           {" "}
           <span className="rounded-full bg-secondary px-3 py-2 text-sm font-semibold">
             {" "}
-            {branch.isActive ? "Cabang aktif" : "Cabang nonaktif"}{" "}
+            {branch.isActive ? "Halaman aktif" : "Halaman nonaktif"}{" "}
           </span>{" "}
           <FormDialog
             title={`Edit informasi ${branch.name}`}
-            triggerLabel="Edit cabang"
+            triggerLabel="Edit informasi halaman"
           >
             {" "}
             <BranchForm branch={branch} />{" "}
@@ -163,6 +164,7 @@ export default async function BranchLinkBioPage({
                   entityId={branch.id}
                   label={`Logo profil ${branch.name}`}
                   previewUrl={assetUrl(branch.logoPath)}
+                  templateLogoUrl={assetUrl(templateLogoPath)}
                 />{" "}
               </div>{" "}
             </FormDialog>
@@ -206,7 +208,6 @@ export default async function BranchLinkBioPage({
               <BranchProductManager
                 branchId={branch.id}
                 products={products}
-                hasCustomLayout
                 canManageMeta={isTechnicalAdmin}
               />{" "}
             </FormDialog>

@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
-export default function NewLinkPage() {
-  redirect("/admin/links?create=1");
+// Global links and campaigns are no longer shown publicly; each branch
+// manages its own in the Link Bio builder. Stored rows are kept.
+export default function FormerNewLinkPage() {
+  redirect("/admin/link-bio");
 }

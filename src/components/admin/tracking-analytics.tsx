@@ -189,7 +189,7 @@ function FilterBar({ analytics }: { analytics: TrackingAnalytics }) {
         </div>
         <button
           type="submit"
-          className="min-h-11 bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           Terapkan
         </button>
@@ -748,7 +748,7 @@ function EventFilters({ analytics }: { analytics: TrackingAnalytics }) {
       />
       <button
         type="submit"
-        className="min-h-11 bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 md:col-span-2 xl:col-span-4"
+        className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 md:col-span-2 xl:col-span-4"
       >
         Terapkan filter detail
       </button>
@@ -805,7 +805,7 @@ function EventTable({ analytics }: { analytics: TrackingAnalytics }) {
           <span>Event / ID</span>
           <span>Waktu</span>
           <span>Produk / cabang</span>
-          <span>Attribution iklan</span>
+          <span>Atribusi iklan</span>
         </div>
         <ul className="divide-y divide-border">
           {analytics.detailEvents.map((event) => (
@@ -835,12 +835,12 @@ function EventTable({ analytics }: { analytics: TrackingAnalytics }) {
                   {event.branchName ?? event.linkType ?? "—"}
                 </p>
               </DetailCell>
-              <DetailCell label="Attribution iklan">
+              <DetailCell label="Atribusi iklan">
                 <p className="break-words font-medium">
                   {event.source ?? event.utmSource ?? "Tidak diketahui"}
                 </p>
                 <p className="mt-1 break-words text-muted-foreground">
-                  Campaign:{" "}
+                  Kampanye:{" "}
                   {event.campaign ?? event.utmCampaign ?? "Tidak diketahui"}
                 </p>
                 {(event.utmContent || event.utmTerm) && (
@@ -848,7 +848,7 @@ function EventTable({ analytics }: { analytics: TrackingAnalytics }) {
                     {event.utmContent && (
                       <div className="flex gap-2">
                         <dt className="shrink-0 font-semibold text-foreground">
-                          Ad Set
+                          Set iklan
                         </dt>
                         <dd className="min-w-0 break-words">
                           {event.utmContent}
@@ -858,7 +858,7 @@ function EventTable({ analytics }: { analytics: TrackingAnalytics }) {
                     {event.utmTerm && (
                       <div className="flex gap-2">
                         <dt className="shrink-0 font-semibold text-foreground">
-                          Ad
+                          Iklan
                         </dt>
                         <dd className="min-w-0 break-words">{event.utmTerm}</dd>
                       </div>

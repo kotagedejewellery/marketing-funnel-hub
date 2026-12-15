@@ -77,12 +77,7 @@ export function FocusedPageLinkRow({
           />
         )}
         <FormDialog title={`Edit ${row.label}`} triggerLabel="Edit">
-          <LinkForm
-            link={row}
-            hasCustomLayout={hasCustomLayout}
-            canManageMeta={canManageMeta}
-            stayOnPage
-          />
+          <LinkForm link={row} canManageMeta={canManageMeta} stayOnPage />
         </FormDialog>
         {hasCustomLayout && row.isActive && addToCanvas && (
           <button

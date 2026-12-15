@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  requireAdmin: vi.fn(),
+  getAdminForApi: vi.fn(),
   inspectGoogleSheetsDestination: vi.fn(),
 }));
 
@@ -9,7 +9,9 @@ vi.mock("@/lib/env/server", () => ({
   serverEnv: { NEXT_PUBLIC_SITE_URL: "https://kgj.test" },
 }));
 vi.mock("@/modules/admin/access", () => ({
-  requireAdmin: mocks.requireAdmin,
+  getAdminForApi: mocks.getAdminForApi,
+  adminSessionExpiredResponse: () =>
+    Response.json({ ok: false }, { status: 401 }),
 }));
 vi.mock("@/modules/form-submissions/google-sheets", () => ({
   inspectGoogleSheetsDestination: mocks.inspectGoogleSheetsDestination,
@@ -22,6 +24,7 @@ const spreadsheetId = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
 describe("POST /api/admin/forms/google-sheets/connection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getAdminForApi.mockResolvedValue({ id: "admin-1" });
   });
 
   it("rejects a cross-site request before checking Google Sheets", async () => {
@@ -34,7 +37,7 @@ describe("POST /api/admin/forms/google-sheets/connection", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(mocks.requireAdmin).not.toHaveBeenCalled();
+    expect(mocks.getAdminForApi).not.toHaveBeenCalled();
     expect(mocks.inspectGoogleSheetsDestination).not.toHaveBeenCalled();
   });
 
@@ -48,7 +51,7 @@ describe("POST /api/admin/forms/google-sheets/connection", () => {
     );
 
     expect(response.status).toBe(422);
-    expect(mocks.requireAdmin).not.toHaveBeenCalled();
+    expect(mocks.getAdminForApi).not.toHaveBeenCalled();
     expect(mocks.inspectGoogleSheetsDestination).not.toHaveBeenCalled();
   });
 
@@ -72,7 +75,7 @@ describe("POST /api/admin/forms/google-sheets/connection", () => {
       code: "spreadsheet_access_denied",
     });
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(mocks.requireAdmin).toHaveBeenCalledOnce();
+    expect(mocks.getAdminForApi).toHaveBeenCalledOnce();
     expect(mocks.inspectGoogleSheetsDestination).toHaveBeenCalledWith({
       spreadsheetId,
     });

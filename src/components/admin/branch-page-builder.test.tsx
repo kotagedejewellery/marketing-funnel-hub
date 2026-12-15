@@ -10,6 +10,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BranchPageBuilder } from "./branch-page-builder";
+import { FormDialog } from "./form-dialog";
 import { useAddPageDataToCanvas } from "./page-data-manager-context";
 
 const actions = vi.hoisted(() => ({
@@ -107,6 +108,42 @@ describe("BranchPageBuilder", () => {
         "Halaman publik memakai susunan lama sampai blok diubah",
       ),
     ).toBeVisible();
+  });
+
+  it("refreshes once when a source dialog saves, without echoing the save event", () => {
+    let adminSavedCount = 0;
+    const countAdminSaved = () => {
+      adminSavedCount += 1;
+    };
+    window.addEventListener("kgj:admin-saved", countAdminSaved);
+    render(
+      <>
+        <BranchPageBuilder
+          branchId="branch-1"
+          branchName="Pusat"
+          initialRevision={1}
+          initialBlocks={[]}
+          catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+          dataTools={emptyDataTools}
+          preview={null}
+        />
+        <FormDialog
+          title="FAQ"
+          triggerLabel="Kelola FAQ"
+          initiallyOpen
+          closeOnSave={false}
+          refreshBuilderData
+        >
+          <p>Isi FAQ</p>
+        </FormDialog>
+      </>,
+    );
+
+    window.dispatchEvent(new Event("kgj:admin-saved"));
+    window.removeEventListener("kgj:admin-saved", countAdminSaved);
+
+    expect(adminSavedCount).toBe(1);
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it("says which live block is hidden because its data is unavailable", () => {

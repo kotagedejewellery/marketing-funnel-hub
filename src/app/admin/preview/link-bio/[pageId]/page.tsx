@@ -22,18 +22,13 @@ export default async function AdminLinkBioPreview({
   if (!z.uuid().safeParse(pageId).success) notFound();
 
   const branch = await getBranch(pageId);
-  const content = await loadBranchPublicContent(
-    branch.slug,
-    new Date(),
-    true,
-    true,
-  );
+  const content = await loadBranchPublicContent(branch.slug, new Date(), true);
   if (!content) notFound();
 
   return (
     <div className="kgj-public">
       <p className="bg-[var(--kgj-dark)] px-4 py-2 text-center text-xs font-semibold text-[var(--primary-foreground)]">
-        Pratinjau internal · versi tersimpan
+        Pratinjau internal · versi yang sedang tayang
         {!branch.isActive ? " · cabang nonaktif" : ""}
       </p>
       <PreviewGuard>

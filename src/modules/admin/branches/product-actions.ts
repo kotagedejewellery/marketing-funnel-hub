@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, max } from "drizzle-orm";
+import { and, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
 
@@ -89,7 +89,11 @@ export async function addExistingProductToBranch(
       .where(eq(products.id, productId))
       .limit(1),
     db
-      .select({ id: productBranches.id, isActive: productBranches.isActive })
+      .select({
+        id: productBranches.id,
+        isActive: productBranches.isActive,
+        whatsappMessageTemplate: productBranches.whatsappMessageTemplate,
+      })
       .from(productBranches)
       .where(
         and(
@@ -127,7 +131,14 @@ export async function addExistingProductToBranch(
       if (existing[0]) {
         await tx
           .update(productBranches)
-          .set({ isActive: true, sortOrder, updatedAt: new Date() })
+          .set({
+            isActive: true,
+            sortOrder,
+            whatsappMessageTemplate:
+              existing[0].whatsappMessageTemplate ??
+              (await readTemplate(tx)).defaultWhatsappMessage,
+            updatedAt: new Date(),
+          })
           .where(eq(productBranches.id, existing[0].id));
       } else {
         const [createdAssignment] = await tx
@@ -339,7 +350,7 @@ export async function saveBranchProduct(
       .where(eq(branches.id, input.branchId))
       .limit(1),
     db
-      .select({ id: products.id })
+      .select({ id: products.id, isActive: products.isActive })
       .from(products)
       .where(eq(products.id, input.productId))
       .limit(1),
@@ -347,6 +358,7 @@ export async function saveBranchProduct(
   if (!branch[0] || !product[0])
     return { message: "Cabang atau produk tidak ditemukan.", errors: {} };
 
+  let rejectedInactiveProduct = false;
   try {
     await db.transaction(async (tx) => {
       const [existing] = await tx
@@ -362,6 +374,10 @@ export async function saveBranchProduct(
           ),
         )
         .limit(1);
+      if (!existing && !product[0].isActive) {
+        rejectedInactiveProduct = true;
+        return;
+      }
       const values = {
         isActive: input.isActive,
         sortOrder: input.sortOrder,
@@ -415,76 +431,13 @@ export async function saveBranchProduct(
   } catch {
     return { message: "Produk cabang gagal disimpan. Coba lagi.", errors: {} };
   }
+  if (rejectedInactiveProduct) {
+    return {
+      message: "Jenis produk ini masih nonaktif.",
+      errors: { productId: "Aktifkan jenis produk sebelum menambahkannya." },
+    };
+  }
 
   revalidateBranchProductContent(input.branchId, branch[0].slug);
   return { message: "Produk cabang tersimpan.", errors: {}, ok: true };
-}
-
-const moveSchema = z.object({
-  branchId: z.uuid(),
-  productId: z.uuid(),
-  direction: z.enum(["up", "down"]),
-});
-
-export async function moveBranchProduct(
-  _previous: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const profile = await requireAdmin();
-  const parsed = moveSchema.safeParse({
-    branchId: formData.get("branchId"),
-    productId: formData.get("productId"),
-    direction: formData.get("direction"),
-  });
-  if (!parsed.success)
-    return { message: "Urutan produk tidak valid.", errors: {} };
-  const { branchId, productId, direction } = parsed.data;
-  const db = getDatabase();
-  const [branch] = await db
-    .select({ slug: branches.slug })
-    .from(branches)
-    .where(eq(branches.id, branchId))
-    .limit(1);
-  if (!branch) return { message: "Cabang tidak ditemukan.", errors: {} };
-
-  try {
-    const moved = await db.transaction(async (tx) => {
-      const rows = await tx
-        .select({
-          id: productBranches.id,
-          productId: productBranches.productId,
-        })
-        .from(productBranches)
-        .where(
-          and(
-            eq(productBranches.branchId, branchId),
-            eq(productBranches.isActive, true),
-          ),
-        )
-        .orderBy(asc(productBranches.sortOrder), asc(productBranches.id));
-      const index = rows.findIndex((row) => row.productId === productId);
-      const other = direction === "up" ? index - 1 : index + 1;
-      if (index < 0 || other < 0 || other >= rows.length) return false;
-      [rows[index], rows[other]] = [rows[other], rows[index]];
-      for (const [position, row] of rows.entries()) {
-        await tx
-          .update(productBranches)
-          .set({ sortOrder: position, updatedAt: new Date() })
-          .where(eq(productBranches.id, row.id));
-      }
-      await tx.insert(auditLogs).values({
-        adminId: profile.id,
-        action: "update",
-        entityType: "product_branches",
-        entityId: productId,
-        changes: { branchId, field: "sortOrder" },
-      });
-      return true;
-    });
-    if (!moved) return { message: "Posisi produk tidak berubah.", errors: {} };
-  } catch {
-    return { message: "Urutan produk gagal disimpan.", errors: {} };
-  }
-  revalidateBranchProductContent(branchId, branch.slug);
-  return { message: "Urutan produk diperbarui.", errors: {}, ok: true };
 }

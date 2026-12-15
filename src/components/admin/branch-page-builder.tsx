@@ -261,10 +261,9 @@ export function BranchPageBuilder({
   );
 
   useEffect(() => {
-    const refreshSourceData = () => {
-      window.dispatchEvent(new Event("kgj:admin-saved"));
-      router.refresh();
-    };
+    // This event is itself a reaction to kgj:admin-saved, which has already
+    // refreshed the preview; dispatching it again would loop.
+    const refreshSourceData = () => router.refresh();
     window.addEventListener("kgj:branch-source-saved", refreshSourceData);
     return () =>
       window.removeEventListener("kgj:branch-source-saved", refreshSourceData);
@@ -1844,6 +1843,8 @@ function googleSheetsConnectionMessage(code: string | null) {
     spreadsheet_not_found: "Spreadsheet tidak ditemukan.",
     rate_limited: "Google membatasi pemeriksaan sementara. Coba lagi.",
     provider_unavailable: "Layanan Google Sheets sedang bermasalah. Coba lagi.",
+    session_expired:
+      "Sesi berakhir. Muat ulang halaman lalu masuk lagi untuk melanjutkan.",
   }[code ?? ""];
 }
 
@@ -2633,7 +2634,7 @@ function FormEditor({
                   <p className="-mt-3 text-xs leading-5 text-muted-foreground">
                     {googleSheetsConfigured
                       ? "Jangan edit tab saat penyiapan atau ubah baris judul setelahnya. Respons tetap tersimpan di Sistem KGJ."
-                      : "Akun layanan belum dikonfigurasi. Minta technical admin melengkapinya di Pengaturan Situs."}
+                      : "Akun layanan belum dikonfigurasi. Minta admin teknis melengkapinya di Pengaturan Situs."}
                   </p>
                   <label className="block">
                     ID Spreadsheet
@@ -2819,7 +2820,7 @@ function FormEditor({
               </label>
               {!canManageFormMeta && (
                 <p className="text-xs text-muted-foreground">
-                  Hanya technical admin dapat mengubah konfigurasi Meta.
+                  Hanya admin teknis dapat mengubah konfigurasi Meta.
                 </p>
               )}
               {metaMode === "custom" && canManageFormMeta && (

@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/admin/admin-toast";
+import { DestructiveConfirmDialog } from "@/components/admin/destructive-confirm-dialog";
 import { saveProduct } from "@/modules/admin/products/actions";
 
 type Product = {
@@ -12,6 +13,7 @@ type Product = {
   description: string | null;
   isActive: boolean;
   sortOrder: number;
+  liveBranchCount: number;
 };
 
 const inputClass =
@@ -23,9 +25,32 @@ export function ProductForm({ product }: { product: Product }) {
     errors: {},
     ok: false,
   });
+  const formRef = useRef<HTMLFormElement>(null);
+  const confirmedDeactivation = useRef(false);
+  const [confirmDeactivation, setConfirmDeactivation] = useState(false);
 
   return (
-    <form action={action} className="space-y-6">
+    <form
+      ref={formRef}
+      action={action}
+      className="space-y-6"
+      onSubmit={(event) => {
+        const deactivates =
+          product.isActive &&
+          !new FormData(event.currentTarget).has("isActive");
+        if (
+          deactivates &&
+          product.liveBranchCount > 0 &&
+          !confirmedDeactivation.current
+        ) {
+          event.preventDefault();
+          setConfirmDeactivation(true);
+          return;
+        }
+        confirmedDeactivation.current = false;
+        setConfirmDeactivation(false);
+      }}
+    >
       <input type="hidden" name="id" value={product.id} />
       <input type="hidden" name="sortOrder" value={product.sortOrder} />
       <div>
@@ -56,6 +81,10 @@ export function ProductForm({ product }: { product: Product }) {
           pattern="[a-z0-9]+(-[a-z0-9]+)*"
           placeholder="wedding-ring"
         />
+        <p className="mt-2 text-sm text-muted-foreground">
+          Slug dikirim sebagai kategori konten ke Meta. Mengubahnya memutus
+          kesinambungan laporan Meta dan Analytics untuk semua cabang.
+        </p>
         <FieldError message={state.errors.slug} />
       </div>
       <div>
@@ -86,12 +115,26 @@ export function ProductForm({ product }: { product: Product }) {
         pada semua Link Bio yang masih memakai nilai bawaan. Menonaktifkannya
         akan menyembunyikan tombol tersebut dari seluruh cabang.
       </p>
+      <DestructiveConfirmDialog
+        open={confirmDeactivation}
+        count={product.liveBranchCount}
+        pending={pending}
+        title={`Nonaktifkan ${product.name} di ${product.liveBranchCount} cabang?`}
+        description="Tombol WhatsApp untuk jenis produk ini akan hilang dari semua Link Bio yang memakainya. Pengaturan tiap cabang tetap tersimpan."
+        confirmLabel="Nonaktifkan produk"
+        pendingLabel="Menyimpan..."
+        onClose={() => setConfirmDeactivation(false)}
+        onConfirm={() => {
+          confirmedDeactivation.current = true;
+          formRef.current?.requestSubmit();
+        }}
+      />
       <FormFeedback state={state} pending={pending} />
       <button
         type="submit"
         disabled={pending}
         aria-busy={pending || undefined}
-        className="min-h-11 bg-primary px-5 font-medium text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+        className="min-h-11 rounded-full bg-primary px-5 font-medium text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
       >
         {pending ? "Menyimpan..." : "Simpan jenis produk"}
       </button>

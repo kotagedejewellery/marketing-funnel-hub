@@ -5,6 +5,7 @@ import { asc, inArray, lt } from "drizzle-orm";
 import { getDatabase } from "@/lib/db/client";
 import { events, formSubmissions } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server";
+import { formSubmissionRetentionCutoff } from "@/modules/form-submissions/retention";
 
 export const runtime = "nodejs";
 
@@ -26,8 +27,7 @@ export async function GET(request: Request) {
 
   const cutoff = new Date();
   cutoff.setUTCMonth(cutoff.getUTCMonth() - 24);
-  const formCutoff = new Date();
-  formCutoff.setUTCMonth(formCutoff.getUTCMonth() - 6);
+  const formCutoff = formSubmissionRetentionCutoff();
   try {
     const db = getDatabase();
     const [expiredEvents, expiredForms] = await Promise.all([

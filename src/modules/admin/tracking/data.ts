@@ -1,6 +1,18 @@
 import "server-only";
 
-import { and, desc, eq, gte, lt, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import { getDatabase } from "@/lib/db/client";
 import { branches, events, siteSettings } from "@/lib/db/schema";
@@ -187,60 +199,36 @@ function ratio(numerator: number, denominator: number) {
   return denominator ? numerator / denominator : null;
 }
 
-function attributionValue(row: EventRow, field: "source" | "campaign") {
-  const value =
+/** The source/campaign shown in Analytics, with the "Tanpa UTM" fallback. */
+function attribution(field: "source" | "campaign") {
+  const [value, utmValue] =
     field === "source"
-      ? (row.source ?? row.utmSource)
-      : (row.campaign ?? row.utmCampaign);
-  return value || `Tanpa UTM ${field}`;
+      ? [events.source, events.utmSource]
+      : [events.campaign, events.utmCampaign];
+  return sql<string>`coalesce(nullif(coalesce(${value}, ${utmValue}), ''), ${`Tanpa UTM ${field}`})`;
 }
 
-function countBy<T>(rows: EventRow[], value: (row: EventRow) => T | null) {
-  const counts = new Map<T, number>();
-  for (const row of rows) {
-    const key = value(row);
-    if (key === null) continue;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .map(([name, count]) => ({ name, count }))
-    .sort(
-      (left, right) =>
-        right.count - left.count ||
-        String(left.name).localeCompare(String(right.name), "id"),
-    );
-}
+const canonicalEvent = inArray(events.eventName, [...eventNames]);
 
-function countDistinctSessions(
-  rows: EventRow[],
-  value: (row: EventRow) => string | null,
-) {
-  const sessionsByName = new Map<string, Set<string>>();
-  for (const row of rows) {
-    const name = value(row);
-    if (!name) continue;
-    const sessions = sessionsByName.get(name) ?? new Set<string>();
-    sessions.add(row.anonymousSessionId);
-    sessionsByName.set(name, sessions);
-  }
-  return [...sessionsByName.entries()]
-    .map(([name, sessions]) => ({ name, count: sessions.size }))
-    .sort(
-      (left, right) =>
-        right.count - left.count || left.name.localeCompare(right.name, "id"),
-    );
-}
+/** The Jakarta calendar day of an event, matching `dateKey`. */
+const jakartaDay = sql<string>`to_char(${events.eventTime} at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`;
 
-function namesWithMinimumEvents(
-  rows: EventRow[],
-  value: (row: EventRow) => string | null,
-  minimumEvents: number,
-) {
-  return new Set(
-    countBy(rows, value)
-      .filter((row) => row.count >= minimumEvents)
-      .map((row) => row.name),
+/** The page URL used to attribute an event that carries no branch ID. */
+const unattributedPageUrl = sql<
+  string | null
+>`case when ${events.branchId} is null then ${events.pageUrl} end`;
+
+type NamedCount = { name: string; count: number };
+
+function byCountThenName<T extends NamedCount>(rows: T[]) {
+  return rows.sort(
+    (left, right) =>
+      right.count - left.count || left.name.localeCompare(right.name, "id"),
   );
+}
+
+function sortedNames(names: string[]) {
+  return names.sort((left, right) => left.localeCompare(right, "id"));
 }
 
 const deviceLabels: Record<string, string> = {
@@ -272,25 +260,21 @@ function rootPageUrl() {
   return new URL("/", serverEnv.NEXT_PUBLIC_SITE_URL).toString();
 }
 
-function detailFilter(rows: EventRow[], filters: TrackingAnalyticsFilters) {
-  return rows.filter((row) => {
-    if (!asEventName(row.eventName)) return false;
-    if (filters.eventName && row.eventName !== filters.eventName) return false;
-    if (filters.product && row.productCategory !== filters.product)
-      return false;
-    if (filters.source && attributionValue(row, "source") !== filters.source)
-      return false;
-    if (
-      filters.campaign &&
-      attributionValue(row, "campaign") !== filters.campaign
-    )
-      return false;
-    return true;
-  });
+function detailCondition(scope: SQL, filters: TrackingAnalyticsFilters) {
+  return and(
+    scope,
+    canonicalEvent,
+    filters.eventName ? eq(events.eventName, filters.eventName) : undefined,
+    filters.product ? eq(events.productCategory, filters.product) : undefined,
+    filters.source ? eq(attribution("source"), filters.source) : undefined,
+    filters.campaign
+      ? eq(attribution("campaign"), filters.campaign)
+      : undefined,
+  )!;
 }
 
-async function eventRows(
-  range: AnalyticsDateRange,
+function scopeCondition(
+  range: Pick<AnalyticsDateRange, "start" | "endExclusive">,
   branch: { id: string; slug: string } | null,
   defaultLinkBioBranchId: string | null,
 ) {
@@ -309,34 +293,42 @@ async function eventRows(
     const scopedCondition = or(...branchConditions);
     if (scopedCondition) conditions.push(scopedCondition);
   }
+  return and(...conditions)!;
+}
+
+const eventRowColumns = {
+  id: events.id,
+  eventId: events.eventId,
+  eventName: events.eventName,
+  eventTime: events.eventTime,
+  anonymousSessionId: events.anonymousSessionId,
+  pageUrl: events.pageUrl,
+  productCategory: events.productCategory,
+  branchId: events.branchId,
+  branchName: events.branchName,
+  linkLabel: events.linkLabel,
+  linkType: events.linkType,
+  source: events.source,
+  campaign: events.campaign,
+  utmSource: events.utmSource,
+  utmMedium: events.utmMedium,
+  utmCampaign: events.utmCampaign,
+  utmContent: events.utmContent,
+  utmTerm: events.utmTerm,
+  deviceType: events.deviceType,
+  browserFamily: events.browserFamily,
+  countryCode: events.countryCode,
+  city: events.city,
+};
+
+function detailRows(condition: SQL, limit: number, offset = 0) {
   return getDatabase()
-    .select({
-      id: events.id,
-      eventId: events.eventId,
-      eventName: events.eventName,
-      eventTime: events.eventTime,
-      anonymousSessionId: events.anonymousSessionId,
-      pageUrl: events.pageUrl,
-      productCategory: events.productCategory,
-      branchId: events.branchId,
-      branchName: events.branchName,
-      linkLabel: events.linkLabel,
-      linkType: events.linkType,
-      source: events.source,
-      campaign: events.campaign,
-      utmSource: events.utmSource,
-      utmMedium: events.utmMedium,
-      utmCampaign: events.utmCampaign,
-      utmContent: events.utmContent,
-      utmTerm: events.utmTerm,
-      deviceType: events.deviceType,
-      browserFamily: events.browserFamily,
-      countryCode: events.countryCode,
-      city: events.city,
-    })
+    .select(eventRowColumns)
     .from(events)
-    .where(and(...conditions))
-    .orderBy(desc(events.eventTime), desc(events.id));
+    .where(condition)
+    .orderBy(desc(events.eventTime), desc(events.id))
+    .limit(limit)
+    .offset(offset);
 }
 
 async function scopedInputs(filters: TrackingAnalyticsFilters) {
@@ -355,51 +347,206 @@ async function scopedInputs(filters: TrackingAnalyticsFilters) {
   const selectedBranch = filters.branchId
     ? (branchRows.find((branch) => branch.id === filters.branchId) ?? null)
     : null;
+  const defaultLinkBioBranchId = settings[0]?.defaultLinkBioBranchId ?? null;
   return {
     branchRows,
     range,
     selectedBranch,
-    defaultLinkBioBranchId: settings[0]?.defaultLinkBioBranchId ?? null,
+    defaultLinkBioBranchId,
+    scope: scopeCondition(range, selectedBranch, defaultLinkBioBranchId),
   };
+}
+
+const minimumCityEvents = 5;
+
+/**
+ * The dashboard's city privacy rule: a city is shown only when the range has
+ * at least five canonical events from it.
+ */
+async function citiesWithEnoughEvents(scope: SQL) {
+  const rows = await getDatabase()
+    .select({ city: events.city })
+    .from(events)
+    .where(and(scope, canonicalEvent, isNotNull(events.city)))
+    .groupBy(events.city)
+    .having(gte(count(), minimumCityEvents));
+  return new Set(rows.flatMap((row) => (row.city ? [row.city] : [])));
+}
+
+/** Blanks the city of rows whose city is not in `allowedCities`. */
+export function withoutRareCities<T extends { city: string | null }>(
+  rows: T[],
+  allowedCities: ReadonlySet<string>,
+): T[] {
+  return rows.map((row) =>
+    row.city && !allowedCities.has(row.city) ? { ...row, city: null } : row,
+  );
 }
 
 export async function getTrackingExportRows(filters: TrackingAnalyticsFilters) {
   await requireAdmin();
-  const { range, selectedBranch, defaultLinkBioBranchId } =
-    await scopedInputs(filters);
-  return detailFilter(
-    await eventRows(range, selectedBranch, defaultLinkBioBranchId),
-    filters,
-  ).slice(0, 10_000);
+  const { scope } = await scopedInputs(filters);
+  const [rows, allowedCities] = await Promise.all([
+    detailRows(detailCondition(scope, filters), 10_000),
+    citiesWithEnoughEvents(scope),
+  ]);
+  return withoutRareCities(rows, allowedCities);
+}
+
+type SessionDimension =
+  "source" | "campaign" | "device" | "browser" | "country" | "city";
+
+/** Distinct PageView sessions per value of every breakdown, in one pass. */
+async function pageViewSessions(scope: SQL) {
+  const rows = await getDatabase().execute<{
+    dimension: SessionDimension;
+    name: string;
+    sessions: string | number;
+  }>(sql`
+    select d.dimension, d.name, count(distinct ${events.anonymousSessionId}) as sessions
+    from ${events}
+    cross join lateral (values
+      ('source', ${attribution("source")}),
+      ('campaign', ${attribution("campaign")}),
+      ('device', ${events.deviceType}),
+      ('browser', ${events.browserFamily}),
+      ('country', ${events.countryCode}),
+      ('city', ${events.city})
+    ) as d(dimension, name)
+    where ${scope} and ${events.eventName} = 'PageView' and d.name <> ''
+    group by d.dimension, d.name
+  `);
+  const result: Record<SessionDimension, NamedCount[]> = {
+    source: [],
+    campaign: [],
+    device: [],
+    browser: [],
+    country: [],
+    city: [],
+  };
+  for (const row of rows)
+    result[row.dimension].push({ name: row.name, count: Number(row.sessions) });
+  return result;
+}
+
+type Facet = "contactProduct" | "product" | "source" | "campaign";
+
+/** Contact counts per product and the detail filter options, in one pass. */
+async function canonicalFacets(scope: SQL) {
+  const rows = await getDatabase().execute<{
+    facet: Facet;
+    name: string;
+    events: string | number;
+  }>(sql`
+    select d.facet, d.name, count(*) as events
+    from ${events}
+    cross join lateral (values
+      ('contactProduct', case when ${events.eventName} = 'Contact' then ${events.productCategory} end),
+      ('product', nullif(${events.productCategory}, '')),
+      ('source', ${attribution("source")}),
+      ('campaign', ${attribution("campaign")})
+    ) as d(facet, name)
+    where ${scope} and ${canonicalEvent} and d.name is not null
+    group by d.facet, d.name
+  `);
+  const result: Record<Facet, NamedCount[]> = {
+    contactProduct: [],
+    product: [],
+    source: [],
+    campaign: [],
+  };
+  for (const row of rows)
+    result[row.facet].push({ name: row.name, count: Number(row.events) });
+  return result;
+}
+
+async function eventCounts(scope: SQL) {
+  return getDatabase()
+    .select({
+      eventName: events.eventName,
+      day: jakartaDay,
+      branchId: events.branchId,
+      pageUrl: unattributedPageUrl,
+      count: count(),
+    })
+    .from(events)
+    .where(and(scope, canonicalEvent))
+    .groupBy(
+      events.eventName,
+      jakartaDay,
+      events.branchId,
+      unattributedPageUrl,
+    );
+}
+
+async function totalsByEvent(scope: SQL) {
+  const rows = await getDatabase()
+    .select({ eventName: events.eventName, count: count() })
+    .from(events)
+    .where(and(scope, canonicalEvent))
+    .groupBy(events.eventName);
+  const totals = emptyTotals();
+  for (const row of rows) {
+    const eventName = asEventName(row.eventName);
+    if (eventName) totals[eventName] += row.count;
+  }
+  return totals;
+}
+
+async function detailPageOf(scope: SQL, filters: TrackingAnalyticsFilters) {
+  const condition = detailCondition(scope, filters);
+  const [matching] = await getDatabase()
+    .select({ value: count() })
+    .from(events)
+    .where(condition);
+  const detailPageCount = Math.max(
+    1,
+    Math.ceil((matching?.value ?? 0) / pageSize),
+  );
+  const detailPage = Math.min(filters.page, detailPageCount);
+  const detailEvents = await detailRows(
+    condition,
+    pageSize,
+    (detailPage - 1) * pageSize,
+  );
+  return { detailEvents, detailPage, detailPageCount };
 }
 
 export async function getTrackingAnalytics(
   filters: TrackingAnalyticsFilters,
 ): Promise<TrackingAnalytics> {
   await requireAdmin();
-  const { branchRows, range, selectedBranch, defaultLinkBioBranchId } =
+  const { branchRows, range, selectedBranch, defaultLinkBioBranchId, scope } =
     await scopedInputs(filters);
   const lengthInDays = Math.round(
     (range.endExclusive.getTime() - range.start.getTime()) / 86_400_000,
   );
-  const previousRange: AnalyticsDateRange = {
-    start: addDays(range.start, -lengthInDays),
-    endExclusive: range.start,
-    startDate: "",
-    endDate: "",
-    label: "",
-  };
-  const [rows, previousRows, providers] = await Promise.all([
-    eventRows(range, selectedBranch, defaultLinkBioBranchId),
-    eventRows(previousRange, selectedBranch, defaultLinkBioBranchId),
+  const previousScope = scopeCondition(
+    {
+      start: addDays(range.start, -lengthInDays),
+      endExclusive: range.start,
+    },
+    selectedBranch,
+    defaultLinkBioBranchId,
+  );
+  const [
+    counts,
+    previousTotals,
+    sessions,
+    facets,
+    allowedCities,
+    detail,
+    providers,
+  ] = await Promise.all([
+    eventCounts(scope),
+    totalsByEvent(previousScope),
+    pageViewSessions(scope),
+    canonicalFacets(scope),
+    citiesWithEnoughEvents(scope),
+    detailPageOf(scope, filters),
     getProviderAnalytics(range),
   ]);
   const totals = emptyTotals();
-  const previousTotals = emptyTotals();
-  for (const row of previousRows) {
-    const eventName = asEventName(row.eventName);
-    if (eventName) previousTotals[eventName] += 1;
-  }
   const days = new Map<string, { day: string; label: string } & EventTotals>();
   for (let day = range.start; day < range.endExclusive; day = addDays(day, 1)) {
     const key = dateKey(day);
@@ -416,12 +563,12 @@ export async function getTrackingAnalytics(
     string,
     { id: string; name: string } & EventTotals
   >();
-  for (const row of rows) {
+  for (const row of counts) {
     const eventName = asEventName(row.eventName);
     if (!eventName) continue;
-    totals[eventName] += 1;
-    const day = days.get(dateKey(row.eventTime));
-    if (day) day[eventName] += 1;
+    totals[eventName] += row.count;
+    const day = days.get(row.day);
+    if (day) day[eventName] += row.count;
     const branchId =
       row.branchId ??
       (row.pageUrl ? branchIdByPageUrl.get(row.pageUrl) : undefined);
@@ -432,38 +579,20 @@ export async function getTrackingAnalytics(
         name: branch.name,
         ...emptyTotals(),
       };
-      item[eventName] += 1;
+      item[eventName] += row.count;
       branchStats.set(branchId, item);
     }
   }
-  const activeRows = rows.filter((row) => asEventName(row.eventName));
-  const detailOptions = {
-    products: [
-      ...new Set(
-        activeRows.flatMap((row) =>
-          row.productCategory ? [row.productCategory] : [],
-        ),
-      ),
-    ].sort((a, b) => a.localeCompare(b, "id")),
-    sources: [
-      ...new Set(activeRows.map((row) => attributionValue(row, "source"))),
-    ].sort((a, b) => a.localeCompare(b, "id")),
-    campaigns: [
-      ...new Set(activeRows.map((row) => attributionValue(row, "campaign"))),
-    ].sort((a, b) => a.localeCompare(b, "id")),
-  };
-  const matchingDetails = detailFilter(rows, filters);
-  const detailPageCount = Math.max(
-    1,
-    Math.ceil(matchingDetails.length / pageSize),
-  );
-  const detailPage = Math.min(filters.page, detailPageCount);
-  const pageViews = rows.filter((row) => row.eventName === "PageView");
-  const citiesWithEnoughEvents = namesWithMinimumEvents(
-    activeRows,
-    (row) => row.city,
-    5,
-  );
+  const labelled = (
+    rows: NamedCount[],
+    label: (name: string) => string | null,
+  ) =>
+    byCountThenName(
+      rows.flatMap((row) => {
+        const name = label(row.name);
+        return name ? [{ name, count: row.count }] : [];
+      }),
+    );
   return {
     filters,
     range,
@@ -484,33 +613,24 @@ export async function getTrackingAnalytics(
           right.PageView - left.PageView ||
           left.name.localeCompare(right.name, "id"),
       ),
-    products: countBy(
-      rows.filter((row) => row.eventName === "Contact"),
-      (row) => row.productCategory,
-    ).map((item) => ({ name: item.name, Contact: item.count })),
-    sources: countDistinctSessions(pageViews, (row) =>
-      attributionValue(row, "source"),
+    products: byCountThenName(facets.contactProduct).map((item) => ({
+      name: item.name,
+      Contact: item.count,
+    })),
+    sources: byCountThenName(sessions.source),
+    campaigns: byCountThenName(sessions.campaign),
+    devices: labelled(sessions.device, deviceLabel),
+    browsers: byCountThenName(sessions.browser),
+    countries: labelled(sessions.country, countryLabel),
+    cities: byCountThenName(
+      sessions.city.filter((row) => allowedCities.has(row.name)),
     ),
-    campaigns: countDistinctSessions(pageViews, (row) =>
-      attributionValue(row, "campaign"),
-    ),
-    devices: countDistinctSessions(pageViews, (row) =>
-      deviceLabel(row.deviceType),
-    ),
-    browsers: countDistinctSessions(pageViews, (row) => row.browserFamily),
-    countries: countDistinctSessions(pageViews, (row) =>
-      countryLabel(row.countryCode),
-    ),
-    cities: countDistinctSessions(pageViews, (row) => row.city).filter((row) =>
-      citiesWithEnoughEvents.has(row.name),
-    ),
-    detailOptions,
-    detailEvents: matchingDetails.slice(
-      (detailPage - 1) * pageSize,
-      detailPage * pageSize,
-    ),
-    detailPage,
-    detailPageCount,
+    detailOptions: {
+      products: sortedNames(facets.product.map((row) => row.name)),
+      sources: sortedNames(facets.source.map((row) => row.name)),
+      campaigns: sortedNames(facets.campaign.map((row) => row.name)),
+    },
+    ...detail,
     providers,
   };
 }

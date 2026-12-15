@@ -26,7 +26,8 @@ type Row = {
   productName: string;
   hasIdentitySummary?: boolean;
   identity?: { name: string | null; contact: string | null } | null;
-  identityConfiguration?: "needs_setup" | "needs_publish" | "ready";
+  identityConfiguration?:
+    "needs_setup" | "needs_publish" | "ready" | "form_removed";
   googleSheetsStatus: string | null;
   googleSheetsErrorCode?: string | null;
   googleSheetsRetryable?: boolean;
@@ -85,6 +86,9 @@ function googleSheetsStatus(
   return null;
 }
 
+const sessionExpiredMessage =
+  "Sesi berakhir. Muat ulang halaman lalu masuk lagi untuk melanjutkan.";
+
 function canRetryGoogleSheets(row: Row) {
   return (
     row.googleSheetsRetryable ??
@@ -125,12 +129,32 @@ function IdentityAction({
   const href = formIdentityBuilderHref(row);
   if (!state || !href) return null;
 
+  if (state === "form_removed") {
+    return (
+      <span
+        className={`inline-flex min-h-11 items-center text-xs font-semibold text-muted-foreground ${className}`}
+      >
+        Form sudah dihapus
+      </span>
+    );
+  }
+
+  if (state === "ready" && unavailable) {
+    return (
+      <span
+        className={`inline-flex min-h-11 items-center text-xs font-semibold text-muted-foreground ${className}`}
+      >
+        Respons lama sudah diproses
+      </span>
+    );
+  }
+
   if (state === "ready") {
     return (
       <button
         type="button"
         onClick={() => onBackfill(row)}
-        disabled={backfilling || unavailable}
+        disabled={backfilling}
         className={`min-h-11 whitespace-nowrap rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50 ${className}`}
       >
         {backfilling ? "Memperbarui..." : "Tampilkan pengisi di daftar"}
@@ -144,7 +168,7 @@ function IdentityAction({
       className={`inline-flex min-h-11 whitespace-nowrap items-center rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}
     >
       {state === "needs_publish"
-        ? "Terbitkan identitas Form"
+        ? "Selesaikan draft lama di Builder"
         : "Atur identitas Form"}
     </Link>
   );
@@ -201,6 +225,11 @@ export function FormResponseTable({
       const response = await fetch(`/api/admin/form-responses/${id}`, {
         cache: "no-store",
       });
+      if (response.status === 401) {
+        if (activeDetailId.current === id)
+          setDetailError(sessionExpiredMessage);
+        return;
+      }
       if (!response.ok) throw new Error();
       const next = (await response.json()) as Detail;
       if (activeDetailId.current === id) setDetail(next);
@@ -222,6 +251,10 @@ export function FormResponseTable({
         `/api/admin/form-responses/${id}/google-sheets/retry`,
         { method: "POST", headers: { "Content-Type": "application/json" } },
       );
+      if (response.status === 401) {
+        setDeliveryMessage(sessionExpiredMessage);
+        return;
+      }
       const result = (await response.json().catch(() => null)) as {
         code?: unknown;
       } | null;
@@ -237,7 +270,7 @@ export function FormResponseTable({
         return;
       }
       setDeliveryMessage("Google Sheets berhasil dicoba ulang.");
-      window.location.reload();
+      router.refresh();
     } catch {
       setDeliveryMessage("Google Sheets belum dapat dikirim ulang. Coba lagi.");
     } finally {
@@ -265,6 +298,10 @@ export function FormResponseTable({
           }),
         },
       );
+      if (response.status === 401) {
+        setIdentityMessage(sessionExpiredMessage);
+        return;
+      }
       const result = (await response.json()) as {
         ok?: boolean;
         code?: string;
@@ -309,6 +346,10 @@ export function FormResponseTable({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contact: contactQuery }),
       });
+      if (response.status === 401) {
+        setContactMessage(sessionExpiredMessage);
+        return;
+      }
       const result = (await response.json()) as { ok?: boolean; rows?: Row[] };
       if (!response.ok || !result.ok || !result.rows) throw new Error();
       setContactRows(result.rows);
@@ -722,24 +763,40 @@ export function FormResponseTable({
         </>
       ) : (
         <div className="mt-6 border-y border-border py-8">
-          <h2 className="font-serif text-2xl">Tidak ada respons yang cocok</h2>
+          <h2 className="font-serif text-2xl">
+            {contactRows
+              ? "Tidak ada respons dengan kontak ini"
+              : "Tidak ada respons yang cocok"}
+          </h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Ubah filter atau tunggu respons baru masuk.
+            {contactRows
+              ? "Periksa penulisan nomor atau email. Pencarian memakai kontak yang dipetakan sebagai identitas pengisi."
+              : "Ubah filter atau tunggu respons baru masuk."}
           </p>
         </div>
       )}
 
-      {!contactRows && nextCursor && (
+      {!contactRows && (filters.cursor || nextCursor) && (
         <nav
           aria-label="Halaman respons form"
           className="mt-5 flex items-center justify-between gap-4 text-sm"
         >
-          <a
-            href={queryFor(filters, { cursor: nextCursor })}
-            className="ml-auto font-semibold underline underline-offset-4"
-          >
-            Berikutnya
-          </a>
+          {filters.cursor && (
+            <a
+              href={queryFor(filters, { cursor: null }) || "?"}
+              className="font-semibold underline underline-offset-4"
+            >
+              Halaman pertama
+            </a>
+          )}
+          {nextCursor && (
+            <a
+              href={queryFor(filters, { cursor: nextCursor })}
+              className="ml-auto font-semibold underline underline-offset-4"
+            >
+              Berikutnya
+            </a>
+          )}
         </nav>
       )}
 

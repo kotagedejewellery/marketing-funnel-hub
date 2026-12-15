@@ -105,7 +105,7 @@ export function ProfileForm({ profile }: { profile: Profile | null }) {
           className={inputClass}
         >
           <option value="admin">Admin</option>
-          <option value="technical_admin">Technical admin</option>
+          <option value="technical_admin">Admin teknis</option>
         </select>
       </div>
       <label className="flex min-h-11 items-center gap-3 text-sm md:col-span-2">
@@ -125,7 +125,7 @@ export function ProfileForm({ profile }: { profile: Profile | null }) {
         className={
           profile
             ? "min-h-11 border border-border px-5 font-medium hover:bg-secondary disabled:opacity-50 md:justify-self-end"
-            : "min-h-11 bg-primary px-5 font-medium text-primary-foreground disabled:opacity-50 md:justify-self-start"
+            : "min-h-11 rounded-full bg-primary px-5 font-medium text-primary-foreground disabled:opacity-50 md:justify-self-start"
         }
       >
         {pending

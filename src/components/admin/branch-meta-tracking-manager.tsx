@@ -54,6 +54,7 @@ export function BranchMetaTrackingManager({
     settings.whatsappCtaMetaEvent,
   );
   const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const [showCapiToken, setShowCapiToken] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmationRef = useRef<HTMLInputElement>(null);
   const testEventCodeRef = useRef<HTMLInputElement>(null);
@@ -84,7 +85,7 @@ export function BranchMetaTrackingManager({
       </p>
       {!canManage ? (
         <p className="mt-4 text-sm font-medium text-muted-foreground">
-          Hanya technical admin yang dapat mengubah kredensial Meta.
+          Hanya admin teknis yang dapat mengubah kredensial Meta.
         </p>
       ) : (
         <form
@@ -151,20 +152,32 @@ export function BranchMetaTrackingManager({
                 <label htmlFor="meta-capi-token" className="font-medium">
                   CAPI access token
                 </label>
-                <input
-                  id="meta-capi-token"
-                  name="capiAccessToken"
-                  type="text"
-                  autoComplete="off"
-                  defaultValue={settings.capiAccessToken ?? ""}
-                  className={inputClass}
-                  required={!settings.capiTokenConfigured}
-                  placeholder="Masukkan token CAPI"
-                />
+                <div className="mt-2 flex gap-2">
+                  <input
+                    id="meta-capi-token"
+                    name="capiAccessToken"
+                    type={showCapiToken ? "text" : "password"}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    defaultValue={settings.capiAccessToken ?? ""}
+                    className={`${inputClass.replace("mt-2 ", "")} min-w-0 flex-1`}
+                    required={!settings.capiTokenConfigured}
+                    placeholder="Masukkan token CAPI"
+                  />
+                  <button
+                    type="button"
+                    aria-controls="meta-capi-token"
+                    aria-pressed={showCapiToken}
+                    onClick={() => setShowCapiToken((shown) => !shown)}
+                    className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    {showCapiToken ? "Sembunyikan" : "Tampilkan"}
+                  </button>
+                </div>
                 <p className="mt-2 text-sm text-muted-foreground">
                   Nilai tetap terenkripsi saat disimpan. Sesuai pengaturan
                   keamanan yang disetujui, nilainya hanya ditampilkan kepada
-                  technical admin.
+                  admin teknis.
                 </p>
                 <FieldError message={state.errors.capiAccessToken} />
               </div>
@@ -230,7 +243,7 @@ export function BranchMetaTrackingManager({
               <p className="mt-2 text-sm text-muted-foreground">
                 Hanya dikirim server ke CAPI sebagai test_event_code; tidak
                 dikirim ke Pixel atau halaman publik. Nilai hanya terlihat untuk
-                technical admin.
+                admin teknis.
               </p>
               {settings.testEventCodeConfigured ? (
                 <label className="mt-3 flex items-center gap-2 text-sm font-medium">
@@ -257,7 +270,7 @@ export function BranchMetaTrackingManager({
             type="submit"
             disabled={pending}
             aria-busy={pending || undefined}
-            className="min-h-11 bg-primary px-5 font-medium text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+            className="min-h-11 rounded-full bg-primary px-5 font-medium text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
           >
             {pending ? "Menyimpan..." : "Simpan pengaturan Meta"}
           </button>

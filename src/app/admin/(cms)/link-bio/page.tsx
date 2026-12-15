@@ -23,8 +23,8 @@ export default async function LinkBioPagesPage({
           <h1 className="font-serif text-4xl">Halaman Link Bio</h1>
           <p className="mt-3 text-muted-foreground">
             Satu Link Bio untuk setiap cabang. Pilih cabang untuk mengatur
-            konten dan melihat pratinjaunya. Gunakan Naik/Turun untuk mengatur
-            urutan cabang di halaman publik.
+            konten dan melihat pratinjaunya. Naik/Turun hanya mengatur urutan
+            daftar ini di CMS.
           </p>
         </div>
         <FormDialog
@@ -40,8 +40,13 @@ export default async function LinkBioPagesPage({
       <ul className="mt-8 grid gap-4 xl:grid-cols-2">
         {branches.map((branch, index) => (
           <li key={branch.id} className="rounded-2xl bg-card p-6 sm:p-8">
-            <p className="text-sm font-semibold text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted-foreground">
               Halaman cabang · {branch.isActive ? "Aktif" : "Nonaktif"}
+              {branch.isDefault && (
+                <span className="rounded-full bg-secondary px-3 py-1 text-xs font-bold text-foreground">
+                  Halaman utama (/)
+                </span>
+              )}
             </p>
             <h2 className="mt-2 font-serif text-2xl">{branch.name}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -72,6 +77,7 @@ export default async function LinkBioPagesPage({
                 <BranchDeleteControl
                   branchId={branch.id}
                   slug={branch.slug}
+                  isActive={branch.isActive}
                   blockedReason={branch.deletionBlockReason}
                   canDeactivate={branch.canDeactivate}
                 />

@@ -254,7 +254,8 @@ async function responseRows(
 
 function responseRowWithIdentity(
   row: Awaited<ReturnType<typeof responseRows>>[number],
-  identityConfiguration?: "needs_setup" | "needs_publish" | "ready",
+  identityConfiguration?:
+    "needs_setup" | "needs_publish" | "ready" | "form_removed",
 ) {
   const { identitySummaryEncrypted, googleSheetsLastAttemptAt, ...metadata } =
     row;
@@ -270,6 +271,16 @@ function responseRowWithIdentity(
   };
 }
 
+function hasFormBlock(blocks: unknown, formBlockId: string) {
+  const parsed = pageBuilderBlocksSchema.safeParse(blocks);
+  return (
+    parsed.success &&
+    parsed.data.some(
+      (block) => block.type === "form" && block.id === formBlockId,
+    )
+  );
+}
+
 function hasConfiguredResponseIdentity(blocks: unknown, formBlockId: string) {
   const parsed = pageBuilderBlocksSchema.safeParse(blocks);
   if (!parsed.success) return false;
@@ -280,6 +291,23 @@ function hasConfiguredResponseIdentity(blocks: unknown, formBlockId: string) {
   return Boolean(
     form?.responseIdentity?.nameField || form?.responseIdentity?.contactField,
   );
+}
+
+/** What the response list should offer for a Form's identity mapping. */
+export function responseIdentityConfiguration(
+  layout: { publishedBlocks: unknown; draftBlocks: unknown } | undefined,
+  formBlockId: string,
+) {
+  if (hasConfiguredResponseIdentity(layout?.publishedBlocks, formBlockId))
+    return "ready";
+  if (hasConfiguredResponseIdentity(layout?.draftBlocks, formBlockId))
+    return "needs_publish";
+  if (
+    hasFormBlock(layout?.publishedBlocks, formBlockId) ||
+    hasFormBlock(layout?.draftBlocks, formBlockId)
+  )
+    return "needs_setup";
+  return "form_removed";
 }
 
 export async function searchFormResponsesByContact(contact: string) {
@@ -359,14 +387,10 @@ export async function getFormResponseManagement(filters: FormResponseFilters) {
   );
   const rows = pageRows.map((row) => {
     const layout = layoutsByBranch.get(row.branchId);
-    const identityConfiguration = hasConfiguredResponseIdentity(
-      layout?.publishedBlocks,
+    const identityConfiguration = responseIdentityConfiguration(
+      layout,
       row.formBlockId,
-    )
-      ? "ready"
-      : hasConfiguredResponseIdentity(layout?.draftBlocks, row.formBlockId)
-        ? "needs_publish"
-        : "needs_setup";
+    );
     return responseRowWithIdentity(row, identityConfiguration);
   });
   return {
@@ -414,8 +438,9 @@ export async function getFormResponseExportRows(filters: FormResponseFilters) {
 }
 
 export async function getFormResponseDetail(id: string) {
-  await requireAdmin();
-  const [row] = await getDatabase()
+  const profile = await requireAdmin();
+  const db = getDatabase();
+  const [row] = await db
     .select({
       id: formSubmissions.id,
       formTitle: formSubmissions.formTitle,
@@ -426,6 +451,14 @@ export async function getFormResponseDetail(id: string) {
     .where(eq(formSubmissions.id, id))
     .limit(1);
   if (!row) return null;
+  // Opening a response reveals customer answers: record who looked, never what.
+  await db.insert(auditLogs).values({
+    adminId: profile.id,
+    action: "view",
+    entityType: "form_submissions",
+    entityId: row.id,
+    changes: null,
+  });
   const fields =
     pageBuilderFormFieldSchema
       .array()

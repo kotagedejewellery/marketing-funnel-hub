@@ -67,17 +67,19 @@ export function SectionList({ sections }: { sections: Section[] }) {
               <form action={action} className="flex flex-wrap gap-2">
                 <input type="hidden" name="id" value={section.id} />
                 {sectionSupportsPublicTitle(section.sectionKey) && (
-                  <label className="flex min-h-11 items-center gap-2 text-sm">
-                    <span className="sr-only">
-                      Judul publik {section.label}
-                    </span>
-                    <input
-                      name="publicTitle"
-                      defaultValue={section.publicTitle ?? ""}
-                      maxLength={160}
-                      placeholder="Judul publik (opsional)"
-                      className="min-h-11 min-w-48 border border-border bg-background px-3"
-                    />
+                  <div className="flex min-h-11 items-center gap-2 text-sm">
+                    <label>
+                      <span className="sr-only">
+                        Judul publik {section.label}
+                      </span>
+                      <input
+                        name="publicTitle"
+                        defaultValue={section.publicTitle ?? ""}
+                        maxLength={160}
+                        placeholder="Judul publik (opsional)"
+                        className="min-h-11 min-w-48 border border-border bg-background px-3"
+                      />
+                    </label>
                     <ActionButton
                       operation="title"
                       disabled={pending}
@@ -85,7 +87,7 @@ export function SectionList({ sections }: { sections: Section[] }) {
                     >
                       Simpan judul
                     </ActionButton>
-                  </label>
+                  </div>
                 )}
                 {sectionSupportsLayout(section.sectionKey) && (
                   <>

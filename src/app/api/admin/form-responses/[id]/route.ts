@@ -1,5 +1,9 @@
 import * as z from "zod";
 
+import {
+  adminSessionExpiredResponse,
+  getAdminForApi,
+} from "@/modules/admin/access";
 import { getFormResponseDetail } from "@/modules/form-submissions/management";
 
 export const runtime = "nodejs";
@@ -10,6 +14,7 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (!(await getAdminForApi())) return adminSessionExpiredResponse();
   const parsed = paramsSchema.safeParse(await context.params);
   if (!parsed.success)
     return Response.json(
