@@ -27,6 +27,9 @@ export default defineConfig({
         test: {
           name: "integration",
           environment: "node",
+          // Every file shares one database and some tests compare global
+          // counts, so files run one at a time on every platform, as on CI.
+          fileParallelism: false,
           testTimeout: 15_000,
           include: ["src/**/*.integration.test.ts"],
           setupFiles: ["./src/test/integration-setup.ts"],
