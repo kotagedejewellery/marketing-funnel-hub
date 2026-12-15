@@ -63,52 +63,54 @@ export default async function BranchLinkBioPage({
   const activeLinks = links.filter((link) => link.isActive);
   return (
     <div>
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <nav aria-label="Lokasi halaman">
-            <ol className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-muted-foreground">
-              <li className="flex items-center gap-1.5">
-                <Link
-                  href="/admin/link-bio"
-                  className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  Halaman Link Bio
-                </Link>
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="size-4"
-                >
-                  <path d="M9 6l6 6-6 6" />
-                </svg>
-              </li>
-              <li aria-current="page" className="text-foreground">
-                {branch.name}
-              </li>
-            </ol>
-          </nav>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Halaman publik /{branch.slug} · WhatsApp {branch.whatsappNumber}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <StatusBadge tone={branch.isActive ? "active" : "muted"}>
-            {branch.isActive ? "Halaman aktif" : "Halaman nonaktif"}
-          </StatusBadge>
-          <FormDialog
-            title={`Edit informasi ${branch.name}`}
-            triggerLabel="Edit informasi halaman"
-          >
-            <BranchForm branch={branch} />
-          </FormDialog>
-        </div>
-      </header>
       <BranchPageBuilder
+        context={
+          <>
+            <nav aria-label="Lokasi halaman">
+              <ol className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+                <li className="flex items-center gap-1.5">
+                  <Link
+                    href="/admin/link-bio"
+                    className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    Halaman Link Bio
+                  </Link>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="size-4"
+                  >
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </li>
+                <li aria-current="page" className="text-foreground">
+                  {branch.name}
+                </li>
+              </ol>
+            </nav>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Halaman publik /{branch.slug} · WhatsApp {branch.whatsappNumber}
+            </p>
+          </>
+        }
+        contextActions={
+          <>
+            <StatusBadge tone={branch.isActive ? "active" : "muted"}>
+              {branch.isActive ? "Halaman aktif" : "Halaman nonaktif"}
+            </StatusBadge>
+            <FormDialog
+              title={`Edit informasi ${branch.name}`}
+              triggerLabel="Edit informasi halaman"
+            >
+              <BranchForm branch={branch} />
+            </FormDialog>
+          </>
+        }
         canManageFormMeta={isTechnicalAdmin}
         key={initialSelectedBlockId ?? "default"}
         branchId={branch.id}

@@ -1,11 +1,15 @@
 import Link from "next/link";
 
-import { BranchDeleteControl } from "@/components/admin/branch-delete-control";
+import {
+  BranchDeleteControl,
+  BranchReactivateButton,
+} from "@/components/admin/branch-delete-control";
 import { BranchForm } from "@/components/admin/branch-form";
 import { BranchPublicUrl } from "@/components/admin/branch-public-url";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { PageHeader } from "@/components/admin/page-header";
 import { PageOrderControls } from "@/components/admin/page-order-controls";
+import { RowActionsMenu } from "@/components/admin/row-actions-menu";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { serverEnv } from "@/lib/env/server";
 import { getAllBranches } from "@/modules/admin/branches/data";
@@ -61,14 +65,9 @@ export default async function LinkBioPagesPage({
       ) : (
         <section aria-labelledby="pages-heading">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="pages-heading" className="font-semibold">
-                {branches.length} halaman · {activeCount} aktif
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Naik/Turun hanya mengatur urutan daftar ini di CMS.
-              </p>
-            </div>
+            <h2 id="pages-heading" className="font-semibold">
+              {branches.length} halaman · {activeCount} aktif
+            </h2>
             {branches.length > searchThreshold && (
               <form method="get" role="search" className="flex gap-2">
                 <label className="sr-only" htmlFor="page-search">
@@ -133,7 +132,7 @@ export default async function LinkBioPagesPage({
                       isActive={branch.isActive}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <Link
                       href={`/admin/branches/${branch.id}/link-bio`}
                       className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
@@ -147,21 +146,33 @@ export default async function LinkBioPagesPage({
                     >
                       Pratinjau
                     </Link>
-                    <BranchDeleteControl
-                      branchId={branch.id}
-                      slug={branch.slug}
-                      isActive={branch.isActive}
-                      blockedReason={branch.deletionBlockReason}
-                      canDeactivate={branch.canDeactivate}
-                    />
-                    {!needle && (
-                      <PageOrderControls
-                        kind="branch"
-                        id={branch.id}
-                        index={branches.indexOf(branch)}
-                        count={branches.length}
-                      />
+                    {!branch.isActive && (
+                      <BranchReactivateButton branchId={branch.id} />
                     )}
+                    <RowActionsMenu label={`Aksi lain untuk ${branch.name}`}>
+                      {!needle && (
+                        <div className="mb-4 border-b border-border pb-4">
+                          <p className="text-sm font-semibold">
+                            Urutan di daftar CMS
+                          </p>
+                          <p className="mt-0.5 mb-2 text-xs text-muted-foreground">
+                            Tidak mengubah halaman publik.
+                          </p>
+                          <PageOrderControls
+                            kind="branch"
+                            id={branch.id}
+                            index={branches.indexOf(branch)}
+                            count={branches.length}
+                          />
+                        </div>
+                      )}
+                      <BranchDeleteControl
+                        branchId={branch.id}
+                        slug={branch.slug}
+                        blockedReason={branch.deletionBlockReason}
+                        canDeactivate={branch.canDeactivate}
+                      />
+                    </RowActionsMenu>
                   </div>
                 </li>
               ))}

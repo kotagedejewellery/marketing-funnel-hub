@@ -77,4 +77,22 @@ describe("admin content input", () => {
       });
     }
   });
+
+  it("accepts one save for a section's title and layout together", () => {
+    const result = sectionActionSchema.safeParse({
+      id: "a8e65e40-7a0a-4b5e-9f57-0a23c2f9c013",
+      operation: "settings",
+      publicTitle: "Koleksi pilihan",
+      spacingAfter: "compact",
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).toMatchObject({
+        publicTitle: "Koleksi pilihan",
+        spacingAfter: "compact",
+        showDivider: false,
+      });
+    }
+  });
 });

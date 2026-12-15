@@ -10,7 +10,10 @@ const actions = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/modules/admin/branches/actions", () => actions);
 
-import { BranchDeleteControl } from "./branch-delete-control";
+import {
+  BranchDeleteControl,
+  BranchReactivateButton,
+} from "./branch-delete-control";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -30,7 +33,6 @@ describe("BranchDeleteControl", () => {
       <BranchDeleteControl
         branchId="branch-1"
         slug="solo"
-        isActive
         blockedReason="halaman sudah memiliki kunjungan."
         canDeactivate
       />,
@@ -49,11 +51,17 @@ describe("BranchDeleteControl", () => {
   });
 
   it("offers to put an inactive page back online", async () => {
+    render(<BranchReactivateButton branchId="branch-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Aktifkan kembali" }));
+    await waitFor(() => expect(actions.activateBranch).toHaveBeenCalled());
+  });
+
+  it("does not offer to deactivate a page that is already offline", () => {
     render(
       <BranchDeleteControl
         branchId="branch-1"
         slug="solo"
-        isActive={false}
         blockedReason="halaman sudah memiliki kunjungan."
         canDeactivate={false}
       />,
@@ -62,7 +70,8 @@ describe("BranchDeleteControl", () => {
     expect(
       screen.queryByRole("button", { name: "Nonaktifkan halaman" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Aktifkan kembali" }));
-    await waitFor(() => expect(actions.activateBranch).toHaveBeenCalled());
+    expect(
+      screen.queryByRole("button", { name: "Aktifkan kembali" }),
+    ).not.toBeInTheDocument();
   });
 });

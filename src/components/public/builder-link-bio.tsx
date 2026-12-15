@@ -202,10 +202,13 @@ export function BuilderSection({
   content,
   section,
   block,
+  linkTypesOnPage,
 }: {
   content: PublicContent;
   section: PublicContent["sections"][number];
   block: BuilderSectionBlock;
+  /** Link types that have a visible link block on the rendered page. */
+  linkTypesOnPage?: ReadonlySet<string>;
 }) {
   const layoutClass = sectionLayoutClass(
     section.spacingAfter,
@@ -408,17 +411,30 @@ export function BuilderSection({
     }
     case "products":
     case "secondary_links":
-    case "social_links":
-      return publicTitle ? (
+    case "social_links": {
+      // A link list title stands alone in the builder; without a placed link
+      // of its kind it would be a heading over nothing.
+      const hasLinks =
+        sectionKey === "products" ||
+        (sectionKey === "social_links"
+          ? ["social"]
+          : ["secondary", "cta"]
+        ).some((type) =>
+          linkTypesOnPage
+            ? linkTypesOnPage.has(type)
+            : content.links.some((link) => link.linkType === type),
+        );
+      return publicTitle && hasLinks ? (
         <section className={layoutClass} aria-labelledby={titleId}>
           <SectionTitle
             id={titleId}
             title={publicTitle}
             config={block.title}
-            className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+            className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
           />
         </section>
       ) : null;
+    }
     case "google_reviews": {
       const reviews = content.reviews;
       if (!reviews?.items.length) return null;
@@ -432,7 +448,7 @@ export function BuilderSection({
               id={titleId}
               title={publicTitle}
               config={block.title}
-              className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+              className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
             />
           )}
           <div className={publicTitle ? "mt-5" : ""}>
@@ -512,7 +528,7 @@ export function BuilderSection({
               id={titleId}
               title={publicTitle}
               config={block.title}
-              className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+              className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
             />
           )}
           <div
@@ -667,6 +683,13 @@ export function BuilderLinkBio({
   const sections = new Map(
     content.sections.map((item) => [item.sectionKey, item]),
   );
+  const linkTypesOnPage = new Set(
+    parsed.data.flatMap((block) => {
+      if (block.type !== "link" || !block.isVisible) return [];
+      const link = links.get(block.linkId);
+      return link ? [link.linkType] : [];
+    }),
+  );
 
   return (
     <main className="kgj-public relative min-h-dvh w-full text-foreground">
@@ -740,6 +763,7 @@ export function BuilderLinkBio({
                     content={content}
                     section={section}
                     block={block}
+                    linkTypesOnPage={linkTypesOnPage}
                   />
                 </div>
               ) : null;

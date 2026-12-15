@@ -147,6 +147,13 @@
   list-style: none;
 }
 
+/* Browser autofill keeps the cream field instead of the default blue. */
+.kgj-admin input:is(:-webkit-autofill, :autofill) {
+  -webkit-text-fill-color: var(--foreground);
+  box-shadow: 0 0 0 1000px var(--card) inset;
+  caret-color: var(--foreground);
+}
+
 .kgj-admin summary::-webkit-details-marker {
   display: none;
 }

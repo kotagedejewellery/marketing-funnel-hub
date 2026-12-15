@@ -648,7 +648,16 @@ export function LinkBio({
                 case "secondary_links":
                 case "social_links": {
                   if (hasCustomPageLayout) {
-                    if (!publicTitle) return null;
+                    // A saved order places each link as its own block; the
+                    // title stands alone, so it needs a placed link of its kind.
+                    const hasPlacedLinks = [...linksByBlockKey.values()].some(
+                      (link) =>
+                        sectionKey === "social_links"
+                          ? link.linkType === "social"
+                          : link.linkType === "secondary" ||
+                            link.linkType === "cta",
+                    );
+                    if (!publicTitle || !hasPlacedLinks) return null;
                     return (
                       <section
                         key={sectionKey}
@@ -657,7 +666,7 @@ export function LinkBio({
                       >
                         <h2
                           id={`${sectionKey}-title`}
-                          className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+                          className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
                         >
                           {publicTitle}
                         </h2>
@@ -680,7 +689,7 @@ export function LinkBio({
                       {publicTitle && (
                         <h2
                           id={`${sectionKey}-title`}
-                          className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+                          className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
                         >
                           {publicTitle}
                         </h2>
@@ -720,7 +729,7 @@ export function LinkBio({
                       {publicTitle && (
                         <h2
                           id="google-reviews-title"
-                          className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+                          className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
                         >
                           {publicTitle}
                         </h2>
@@ -802,7 +811,7 @@ export function LinkBio({
                       {publicTitle && (
                         <h2
                           id="faq-title"
-                          className="font-serif text-3xl font-bold text-balance sm:text-4xl"
+                          className="text-center font-serif text-3xl leading-tight font-bold text-balance sm:text-4xl"
                         >
                           {publicTitle}
                         </h2>

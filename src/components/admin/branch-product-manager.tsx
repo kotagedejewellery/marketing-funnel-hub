@@ -77,7 +77,10 @@ export function BranchProductManager({
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 id="branch-products-heading" className="font-serif text-2xl">
+          <h2
+            id="branch-products-heading"
+            className="font-serif text-2xl font-bold"
+          >
             Tombol WhatsApp
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">

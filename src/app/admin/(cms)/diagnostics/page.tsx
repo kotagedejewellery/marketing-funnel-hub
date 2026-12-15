@@ -7,6 +7,30 @@ import { branches, branchMetaTrackingConfigs, events } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server";
 import { requireTechnicalAdmin } from "@/modules/admin/access";
 
+const capiCategories = [
+  { codes: ["authorization"], meaning: "Periksa token dan akses Meta." },
+  {
+    codes: ["rate_limit"],
+    meaning: "Batas permintaan Meta tercapai; coba lagi nanti.",
+  },
+  {
+    codes: ["service", "network"],
+    meaning: "Gangguan layanan Meta atau jaringan.",
+  },
+  {
+    codes: ["rejected"],
+    meaning: "Meta menolak event; periksa pengaturan event.",
+  },
+  {
+    codes: ["configuration", "not_configured"],
+    meaning: "Periksa konfigurasi Meta pada blok Form.",
+  },
+  {
+    codes: ["missing_context"],
+    meaning: "Data pencocokan pengunjung tidak tersedia.",
+  },
+];
+
 export default async function DiagnosticsPage() {
   await requireTechnicalAdmin();
   const db = getDatabase();
@@ -114,13 +138,27 @@ export default async function DiagnosticsPage() {
           Halaman ini tidak menampilkan riwayat pengiriman; periksa log server
           dan Meta Events Manager untuk memastikan hasilnya.
         </p>
-        <p className="mt-3 max-w-[65ch] leading-7 text-muted-foreground">
-          Kategori authorization: periksa token dan akses; rate_limit: batas
-          Meta; service atau network: gangguan layanan atau jaringan; rejected:
-          periksa pengaturan event; configuration atau not_configured: periksa
-          konfigurasi Meta Form; missing_context: data pencocokan tidak
-          tersedia.
-        </p>
+        <h3 className="mt-6 text-sm font-semibold">Arti kategori di log</h3>
+        <dl className="mt-2 divide-y divide-border border-y border-border text-sm">
+          {capiCategories.map((category) => (
+            <div
+              key={category.codes.join()}
+              className="grid gap-1 py-3 sm:grid-cols-[16rem_minmax(0,1fr)] sm:gap-4"
+            >
+              <dt className="flex flex-wrap gap-1.5">
+                {category.codes.map((code) => (
+                  <code
+                    key={code}
+                    className="rounded-md bg-secondary px-2 py-0.5 font-mono text-xs"
+                  >
+                    {code}
+                  </code>
+                ))}
+              </dt>
+              <dd className="text-muted-foreground">{category.meaning}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
     </div>
   );

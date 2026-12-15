@@ -29,8 +29,10 @@ import { countFormResponsesNeedingSheetsReview } from "@/modules/form-submission
 
 import { requireAdmin } from "./access";
 import {
+  branchPageUrl,
   eventNames,
   resolveAnalyticsDateRange,
+  rootPageUrl,
   type EventTotals,
 } from "./tracking/data";
 
@@ -102,7 +104,7 @@ export async function getAdminDashboard() {
     settings,
     buttonCount,
     pageRows,
-    contactRows,
+    pageEventRows,
     eventRows,
     responseRows,
     sheetsReview,
@@ -133,17 +135,25 @@ export async function getAdminDashboard() {
       })
       .from(branches)
       .orderBy(asc(branches.sortOrder), asc(branches.name)),
+    // PageView carries no branch: like Analytics, its page URL names the page.
     db
-      .select({ branchId: events.branchId, value: count() })
+      .select({
+        eventName: events.eventName,
+        branchId: events.branchId,
+        pageUrl: sql<
+          string | null
+        >`case when ${events.branchId} is null then ${events.pageUrl} end`,
+        value: count(),
+      })
       .from(events)
       .where(
         and(
-          eq(events.eventName, "Contact"),
+          inArray(events.eventName, ["PageView", "Contact"]),
           gte(events.eventTime, week.start),
           lt(events.eventTime, week.endExclusive),
         ),
       )
-      .groupBy(events.branchId),
+      .groupBy(events.eventName, events.branchId, sql`3`),
     db
       .select({
         eventName: events.eventName,
@@ -207,14 +217,28 @@ export async function getAdminDashboard() {
     if (eventName) totals[row.period][eventName] += row.value;
   }
   for (const row of responseRows) totals[row.period].responses += row.value;
-  const contactsByBranch = new Map(
-    contactRows.map((row) => [row.branchId, row.value]),
-  );
   const defaultLinkBioBranchId = settings[0]?.defaultLinkBioBranchId ?? null;
+  const branchIdByPageUrl = new Map(
+    pageRows.map((page) => [branchPageUrl(page.slug), page.id]),
+  );
+  if (defaultLinkBioBranchId)
+    branchIdByPageUrl.set(rootPageUrl(), defaultLinkBioBranchId);
+  const pageStats = new Map<string, { opens: number; contacts: number }>();
+  for (const row of pageEventRows) {
+    const branchId =
+      row.branchId ??
+      (row.pageUrl ? branchIdByPageUrl.get(row.pageUrl) : undefined);
+    if (!branchId) continue;
+    const stats = pageStats.get(branchId) ?? { opens: 0, contacts: 0 };
+    if (row.eventName === "PageView") stats.opens += row.value;
+    if (row.eventName === "Contact") stats.contacts += row.value;
+    pageStats.set(branchId, stats);
+  }
   const pages = pageRows.map((page) => ({
     ...page,
     isDefault: page.id === defaultLinkBioBranchId,
-    contacts: contactsByBranch.get(page.id) ?? 0,
+    opens: pageStats.get(page.id)?.opens ?? 0,
+    contacts: pageStats.get(page.id)?.contacts ?? 0,
   }));
 
   return {

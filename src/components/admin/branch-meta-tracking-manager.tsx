@@ -76,7 +76,7 @@ export function BranchMetaTrackingManager({
 
   return (
     <section className="rounded-2xl bg-card p-6 sm:p-8">
-      <h2 className="font-serif text-2xl">Meta Pixel &amp; CAPI</h2>
+      <h2 className="font-serif text-2xl font-bold">Meta Pixel &amp; CAPI</h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         {modeSummary({ ...settings, mode }, canManage)} Saat halaman dibuka,
         Meta selalu menerima PageView. Admin dapat memilih event Meta khusus

@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -724,6 +725,63 @@ describe("FormResponseTable", () => {
         ),
       ).toBeVisible();
       expect(router.refresh).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("compact filters", () => {
+    const branchId = "7c6b5a8d-c36b-43d6-a183-876aaea89eb1";
+    const emptyFilters: ComponentProps<typeof FormResponseTable>["filters"] = {
+      branchId: null,
+      formId: null,
+      productBranchId: null,
+      start: null,
+      end: null,
+      whatsappStatus: null,
+      sheetsStatus: null,
+    };
+
+    function renderFilters(filters: Partial<typeof emptyFilters>) {
+      return render(
+        <FormResponseTable
+          filters={{ ...emptyFilters, ...filters }}
+          total={0}
+          summary={{ submitted: 0, continued: 0 }}
+          rows={[]}
+          branches={[{ id: branchId, name: "Jakarta" }]}
+          forms={[]}
+          products={[]}
+          filterError={false}
+        />,
+      );
+    }
+
+    it("keeps the less used filters folded until one of them is in use", () => {
+      const { container, unmount } = renderFilters({});
+      expect(container.querySelector("details")).not.toHaveAttribute("open");
+      unmount();
+
+      const active = renderFilters({ sheetsStatus: "needs_review" });
+      expect(active.container.querySelector("details")).toHaveAttribute("open");
+      expect(screen.getByText("Filter lainnya (1 aktif)")).toBeVisible();
+    });
+
+    it("lists each active filter with a way to remove just that one", () => {
+      renderFilters({ branchId, start: "2026-12-01" });
+
+      expect(
+        screen.getByRole("link", { name: "Hapus filter Cabang: Jakarta" }),
+      ).toHaveAttribute("href", "?start=2026-12-01");
+      expect(
+        screen.getByRole("link", { name: "Hapus filter Dari: 1 Des 2026" }),
+      ).toHaveAttribute("href", `?branchId=${branchId}`);
+    });
+
+    it("exports with the same filters from the page header", () => {
+      renderFilters({ branchId });
+
+      expect(
+        screen.getByRole("link", { name: "Export CSV (maks. 1.000)" }),
+      ).toHaveAttribute("href", `/api/admin/forms/export?branchId=${branchId}`);
     });
   });
 });

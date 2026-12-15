@@ -39,7 +39,7 @@ export function MediaUploadField({
 
   return (
     <section className="rounded-2xl bg-card p-6 sm:p-8" aria-label={label}>
-      <h2 className="font-serif text-2xl">{label}</h2>
+      <h2 className="font-serif text-2xl font-bold">{label}</h2>
       <p className="mt-2 text-sm text-muted-foreground">
         Disarankan {recommendedSize}. JPEG, PNG, atau WebP; maksimal 5 MB.
       </p>

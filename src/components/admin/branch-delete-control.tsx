@@ -11,16 +11,43 @@ import {
   deleteBranch,
 } from "@/modules/admin/branches/actions";
 
+/** Puts an inactive page back online; shown directly in its list row. */
+export function BranchReactivateButton({ branchId }: { branchId: string }) {
+  const router = useRouter();
+  const [state, action, pending] = useActionState(activateBranch, {
+    message: "",
+    errors: {},
+  });
+
+  useEffect(() => {
+    if (state.ok) router.refresh();
+  }, [router, state.ok]);
+
+  return (
+    <form action={action}>
+      <input type="hidden" name="id" value={branchId} />
+      <button
+        type="submit"
+        disabled={pending}
+        aria-busy={pending || undefined}
+        className="min-h-11 rounded-full border border-border px-4 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-50"
+      >
+        {pending ? "Mengaktifkan..." : "Aktifkan kembali"}
+      </button>
+      <FormFeedback state={state} pending={pending} />
+    </form>
+  );
+}
+
+/** Deactivates a live page or permanently deletes an unused test page. */
 export function BranchDeleteControl({
   branchId,
   slug,
-  isActive,
   blockedReason,
   canDeactivate,
 }: {
   branchId: string;
   slug: string;
-  isActive: boolean;
   blockedReason: string | null;
   canDeactivate: boolean;
 }) {
@@ -38,35 +65,16 @@ export function BranchDeleteControl({
     deactivateBranch,
     { message: "", errors: {} },
   );
-  const [activateState, activateAction, activating] = useActionState(
-    activateBranch,
-    { message: "", errors: {} },
-  );
 
   useEffect(() => {
-    if (!state.ok && !deactivateState.ok && !activateState.ok) return;
+    if (!state.ok && !deactivateState.ok) return;
     router.refresh();
-  }, [activateState.ok, deactivateState.ok, router, state.ok]);
-
-  const reactivate = isActive ? null : (
-    <form action={activateAction} className="mt-2">
-      <input type="hidden" name="id" value={branchId} />
-      <button
-        type="submit"
-        disabled={activating}
-        aria-busy={activating || undefined}
-        className="min-h-11 rounded-full border border-border px-4 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait disabled:opacity-50"
-      >
-        {activating ? "Mengaktifkan..." : "Aktifkan kembali"}
-      </button>
-      <FormFeedback state={activateState} pending={activating} />
-    </form>
-  );
+  }, [deactivateState.ok, router, state.ok]);
 
   if (blockedReason) {
     return (
       <div>
-        <p className="max-w-56 text-xs leading-5 text-muted-foreground">
+        <p className="text-xs leading-5 text-muted-foreground">
           Hapus tidak tersedia: {blockedReason}
         </p>
         {canDeactivate ? (
@@ -98,7 +106,6 @@ export function BranchDeleteControl({
             <FormFeedback state={deactivateState} pending={deactivating} />
           </form>
         ) : null}
-        {reactivate}
       </div>
     );
   }
@@ -129,7 +136,6 @@ export function BranchDeleteControl({
         onConfirm={() => formRef.current?.requestSubmit()}
       />
       <FormFeedback state={state} pending={pending} />
-      {reactivate}
     </div>
   );
 }

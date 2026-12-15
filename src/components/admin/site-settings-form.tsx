@@ -114,7 +114,7 @@ export function SiteSettingsForm({
         </div>
       </div>
       <div className="mt-8 border-t border-border pt-8">
-        <h3 className="font-serif text-2xl">Standar WhatsApp</h3>
+        <h3 className="font-serif text-2xl font-bold">Standar WhatsApp</h3>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Disalin ke cabang baru dan ke tombol WhatsApp baru. Tombol yang sudah
           ada tidak berubah.
@@ -155,7 +155,7 @@ export function SiteSettingsForm({
         </div>
       </div>
       <div className="mt-8 border-t border-border pt-8">
-        <h3 className="font-serif text-2xl">
+        <h3 className="font-serif text-2xl font-bold">
           Berlaku langsung untuk semua halaman
         </h3>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">

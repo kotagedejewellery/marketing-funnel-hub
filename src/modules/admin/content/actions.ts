@@ -11,6 +11,7 @@ import {
   siteSettings,
 } from "@/lib/db/schema";
 import { requireAdmin } from "@/modules/admin/access";
+import { sectionSupportsPublicTitle } from "@/modules/admin/branches/page-validation";
 
 import { sectionActionSchema, settingsSchema } from "./validation";
 
@@ -169,6 +170,36 @@ export async function changeContentSection(
           changes: {
             fields: ["spacing_after", "show_divider"],
           },
+        });
+        return true;
+      }
+
+      if (operation === "settings") {
+        const sectionKey = sections[index].sectionKey;
+        const fields: string[] = [];
+        const values: Partial<typeof contentSections.$inferInsert> = {};
+        if (sectionSupportsPublicTitle(sectionKey)) {
+          values.publicTitle = parsed.data.publicTitle ?? null;
+          fields.push("public_title");
+        }
+        if (sectionKey !== "footer") {
+          values.spacingAfter = parsed.data.spacingAfter;
+          values.showDivider = parsed.data.showDivider;
+          fields.push("spacing_after", "show_divider");
+        }
+        if (fields.length === 0) return false;
+        await tx
+          .update(contentSections)
+          .set({ ...values, updatedAt: new Date() })
+          .where(
+            and(eq(contentSections.id, id), isNull(contentSections.branchId)),
+          );
+        await tx.insert(auditLogs).values({
+          adminId: profile.id,
+          action: "update",
+          entityType: "content_sections",
+          entityId: id,
+          changes: { fields },
         });
         return true;
       }

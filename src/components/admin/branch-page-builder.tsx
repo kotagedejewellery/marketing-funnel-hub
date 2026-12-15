@@ -129,9 +129,15 @@ export function BranchPageBuilder({
   catalog,
   dataTools,
   preview,
+  context,
+  contextActions,
 }: {
   branchId: string;
   branchName: string;
+  /** Where this page sits, shown above the builder title. */
+  context?: ReactNode;
+  /** Page-level actions such as status and page information. */
+  contextActions?: ReactNode;
   initialBlocks: PageBuilderBlock[];
   initialRevision?: number | null;
   initialSelectedBlockId?: string | null;
@@ -861,162 +867,176 @@ export function BranchPageBuilder({
       className="overflow-hidden rounded-2xl border border-border bg-card"
       aria-labelledby="builder-title"
     >
-      <header className="flex flex-wrap items-center justify-between gap-5 border-b border-border bg-card px-5 py-5 sm:px-7">
-        <div className="min-w-0">
-          <h1 id="builder-title" className="font-serif text-3xl">
-            Builder Link Bio
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {branchName} · setiap perubahan tersimpan otomatis dan langsung
-            tayang.
-          </p>
-          <p
-            role="status"
-            aria-live="polite"
-            className="mt-3 inline-flex min-h-7 items-center rounded-full bg-secondary px-3 text-xs font-semibold text-muted-foreground"
-          >
-            {pending
-              ? pendingKind === "old-draft"
-                ? "Memproses draft lama..."
-                : "Menyimpan..."
-              : hasUnsavedChanges
-                ? saveFailure === "conflict"
-                  ? "Versi lain sudah tersimpan"
-                  : saveFailure
-                    ? "Penyimpanan belum berhasil"
-                    : (saveIssue ?? "Perubahan akan tersimpan dan tayang")
-                : oldDraftPending
-                  ? "Draft lama belum diterbitkan"
-                  : savedRevision === null
-                    ? "Halaman publik memakai susunan lama sampai blok diubah"
-                    : "Tersimpan dan tayang"}
-          </p>
-          {oldDraftPending && (
-            <div
-              role="region"
-              aria-label="Draft lama"
-              className="mt-3 max-w-xl rounded-xl border border-[var(--kgj-accent)] bg-[var(--kgj-accent-soft)]/40 p-4 text-sm leading-6"
-            >
-              <p className="font-semibold">
-                Halaman ini punya draft lama yang belum diterbitkan.
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                Kanvas menampilkan draft tersebut. Sekarang setiap perubahan
-                langsung tayang, jadi pilih dulu: terbitkan draft ini, atau
-                buang dan pakai versi yang sedang tayang.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={pending || !draftReadiness.success}
-                  onClick={publishOldDraft}
-                  className="min-h-11 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-                >
-                  Terbitkan draft lama
-                </button>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={keepPublicVersion}
-                  className="min-h-11 rounded-full border border-border bg-card px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-                >
-                  Pakai versi publik
-                </button>
+      <header className="border-b border-border bg-card px-5 py-5 sm:px-7">
+        {(context || contextActions) && (
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-border pb-5">
+            <div className="min-w-0">{context}</div>
+            {contextActions && (
+              <div className="flex flex-wrap items-center gap-3">
+                {contextActions}
               </div>
-            </div>
-          )}
-          {hiddenBlockCount > 0 && (
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              <span className="font-semibold text-foreground">
-                {hiddenBlockCount} blok belum tampil di halaman publik.
-              </span>{" "}
-              {hiddenIssue && issueBlock && (
-                <>
-                  {label(issueBlock, catalog)}: {hiddenIssue}
-                </>
-              )}
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-5">
+          <div className="min-w-0">
+            <h1 id="builder-title" className="font-serif text-3xl font-bold">
+              Builder Link Bio
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {context ? "Setiap" : `${branchName} · setiap`} perubahan
+              tersimpan otomatis dan langsung tayang.
             </p>
-          )}
-          {hiddenBlockCount > 0 && hiddenIssue && issueBlock && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedId(issueBlock.id);
-                if (
-                  !referenceIssue &&
-                  issueBlock.type === "form" &&
-                  validationIssue?.path.includes("googleSheets")
-                ) {
-                  repairFormIdRef.current = issueBlock.id;
-                  setRepairRequest((current) => current + 1);
-                } else {
-                  inspectorHeadingRef.current?.scrollIntoView?.({
-                    block: "nearest",
-                  });
-                  inspectorHeadingRef.current?.focus();
-                }
-              }}
-              className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              Perbaiki {label(issueBlock, catalog)}
-            </button>
-          )}
-          {needsPrivacyUrl && (
             <p
               role="status"
               aria-live="polite"
-              className="mt-2 text-xs leading-5 text-muted-foreground"
+              className="mt-3 inline-flex min-h-7 items-center rounded-full bg-secondary px-3 text-xs font-semibold text-muted-foreground"
             >
-              Form dapat menyimpan data pengunjung. Tambahkan URL kebijakan
-              privasi di{" "}
-              <Link
-                href="/admin/settings"
-                className="font-semibold underline underline-offset-4"
-              >
-                Pengaturan situs
-              </Link>{" "}
-              sebelum halaman digunakan secara publik.
+              {pending
+                ? pendingKind === "old-draft"
+                  ? "Memproses draft lama..."
+                  : "Menyimpan..."
+                : hasUnsavedChanges
+                  ? saveFailure === "conflict"
+                    ? "Versi lain sudah tersimpan"
+                    : saveFailure
+                      ? "Penyimpanan belum berhasil"
+                      : (saveIssue ?? "Perubahan akan tersimpan dan tayang")
+                  : oldDraftPending
+                    ? "Draft lama belum diterbitkan"
+                    : savedRevision === null
+                      ? "Halaman publik masih memakai susunan sebelumnya. Perubahan pertama di kanvas langsung tayang."
+                      : "Tersimpan dan tayang"}
             </p>
-          )}
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto xl:justify-end">
-          <button
-            type="button"
-            disabled={!history.past.length}
-            onClick={undo}
-            className="min-h-11 rounded-full border border-border px-4 text-sm font-bold disabled:opacity-50"
-          >
-            Batalkan
-          </button>
-          <button
-            type="button"
-            disabled={!history.future.length}
-            onClick={redo}
-            className="min-h-11 rounded-full border border-border px-4 text-sm font-bold disabled:opacity-50"
-          >
-            Ulangi
-          </button>
-          <button
-            type="button"
-            onClick={openSourceData}
-            className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            Semua data halaman
-          </button>
-          {saveFailure && (
+            {oldDraftPending && (
+              <div
+                role="region"
+                aria-label="Draft lama"
+                className="mt-3 max-w-xl rounded-xl border border-[var(--kgj-accent)] bg-[var(--kgj-accent-soft)]/40 p-4 text-sm leading-6"
+              >
+                <p className="font-semibold">
+                  Halaman ini punya draft lama yang belum diterbitkan.
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  Kanvas menampilkan draft tersebut. Sekarang setiap perubahan
+                  langsung tayang, jadi pilih dulu: terbitkan draft ini, atau
+                  buang dan pakai versi yang sedang tayang.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={pending || !draftReadiness.success}
+                    onClick={publishOldDraft}
+                    className="min-h-11 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                  >
+                    Terbitkan draft lama
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={keepPublicVersion}
+                    className="min-h-11 rounded-full border border-border bg-card px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                  >
+                    Pakai versi publik
+                  </button>
+                </div>
+              </div>
+            )}
+            {hiddenBlockCount > 0 && (
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                <span className="font-semibold text-foreground">
+                  {hiddenBlockCount} blok belum tampil di halaman publik.
+                </span>{" "}
+                {hiddenIssue && issueBlock && (
+                  <>
+                    {label(issueBlock, catalog)}: {hiddenIssue}
+                  </>
+                )}
+              </p>
+            )}
+            {hiddenBlockCount > 0 && hiddenIssue && issueBlock && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedId(issueBlock.id);
+                  if (
+                    !referenceIssue &&
+                    issueBlock.type === "form" &&
+                    validationIssue?.path.includes("googleSheets")
+                  ) {
+                    repairFormIdRef.current = issueBlock.id;
+                    setRepairRequest((current) => current + 1);
+                  } else {
+                    inspectorHeadingRef.current?.scrollIntoView?.({
+                      block: "nearest",
+                    });
+                    inspectorHeadingRef.current?.focus();
+                  }
+                }}
+                className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Perbaiki {label(issueBlock, catalog)}
+              </button>
+            )}
+            {needsPrivacyUrl && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="mt-2 text-xs leading-5 text-muted-foreground"
+              >
+                Form dapat menyimpan data pengunjung. Tambahkan URL kebijakan
+                privasi di{" "}
+                <Link
+                  href="/admin/settings"
+                  className="font-semibold underline underline-offset-4"
+                >
+                  Pengaturan situs
+                </Link>{" "}
+                sebelum halaman digunakan secara publik.
+              </p>
+            )}
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto xl:justify-end">
             <button
               type="button"
-              onClick={retrySave}
+              disabled={!history.past.length}
+              onClick={undo}
+              className="min-h-11 rounded-full border border-border px-4 text-sm font-bold disabled:opacity-50"
+            >
+              Batalkan
+            </button>
+            <button
+              type="button"
+              disabled={!history.future.length}
+              onClick={redo}
+              className="min-h-11 rounded-full border border-border px-4 text-sm font-bold disabled:opacity-50"
+            >
+              Ulangi
+            </button>
+            <button
+              type="button"
+              onClick={openSourceData}
               className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              {saveFailure === "conflict" ? "Muat versi terbaru" : "Coba lagi"}
+              Semua data halaman
             </button>
-          )}
+            {saveFailure && (
+              <button
+                type="button"
+                onClick={retrySave}
+                className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {saveFailure === "conflict"
+                  ? "Muat versi terbaru"
+                  : "Coba lagi"}
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
-        <div className="min-h-[38rem] bg-[var(--kgj-accent-soft)]/35 p-5 sm:p-7">
+        <div className="bg-[var(--kgj-accent-soft)]/35 p-5 sm:p-7 xl:min-h-[38rem]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">Kanvas halaman</h2>
             <div
@@ -1515,7 +1535,8 @@ export function BranchPageBuilder({
             </div>
           ) : (
             <p className="mt-4 text-sm leading-6 text-muted-foreground">
-              Pilih blok pada kanvas untuk mengatur isinya.
+              Klik blok di kanvas untuk mengubah isinya, seret untuk mengubah
+              urutan, atau pilih Tambah blok untuk menambah bagian baru.
             </p>
           )}
         </aside>
@@ -1662,7 +1683,7 @@ function SourceDataDrawer({
                 ref={titleRef}
                 id="source-data-title"
                 tabIndex={-1}
-                className="font-serif text-2xl focus-visible:outline-2 focus-visible:outline-offset-2"
+                className="font-serif text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 {activeTool
                   ? `Atur ${pageDataToolLabel(activeTool)}`

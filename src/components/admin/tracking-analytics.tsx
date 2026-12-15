@@ -2,7 +2,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { TrackingAnalytics } from "@/modules/admin/tracking/data";
+import { CollapsibleFilters } from "@/components/admin/collapsible-filters";
 import { PageHeader } from "@/components/admin/page-header";
+import { comparePeriods } from "@/components/admin/week-comparison";
 
 const dateTimeFormatter = new Intl.DateTimeFormat("id-ID", {
   dateStyle: "medium",
@@ -17,7 +19,7 @@ const percentFormatter = new Intl.NumberFormat("id-ID", {
 });
 
 const inputClass =
-  "mt-2 min-h-11 w-full border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kgj-accent)]";
+  "mt-2 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kgj-accent)]";
 
 type QueryOverride = Partial<TrackingAnalytics["filters"]>;
 
@@ -53,10 +55,16 @@ function percentage(value: number | null) {
   return value === null ? "—" : percentFormatter.format(value);
 }
 
+const previousPeriod = "periode sebelumnya";
+
 function periodChange(value: number, previous: number) {
-  if (previous === 0) return value === 0 ? "Tidak berubah" : "Data baru";
-  const delta = (value - previous) / previous;
-  return `${delta > 0 ? "+" : ""}${percentFormatter.format(delta)} vs periode sebelumnya`;
+  return comparePeriods(value, previous, previousPeriod);
+}
+
+function previousRatio(previous: TrackingAnalytics["previousTotals"]) {
+  return previous.PageView
+    ? `${percentFormatter.format(previous.Contact / previous.PageView)} pada ${previousPeriod}`
+    : `Belum ada kunjungan pada ${previousPeriod}`;
 }
 
 export function TrackingAnalyticsDashboard({
@@ -119,7 +127,9 @@ export function TrackingAnalyticsDashboard({
 
 function FilterBar({ analytics }: { analytics: TrackingAnalytics }) {
   return (
-    <section className="rounded-2xl bg-[var(--kgj-accent-soft)] p-5 sm:p-6">
+    <CollapsibleFilters
+      summary={`${analytics.range.label} · ${analytics.selectedBranch ?? "Semua cabang"}`}
+    >
       <form
         method="get"
         className="grid gap-4 lg:grid-cols-[minmax(11rem,0.7fr)_minmax(13rem,1fr)_minmax(10rem,0.7fr)_minmax(10rem,0.7fr)_auto] lg:items-end"
@@ -192,11 +202,11 @@ function FilterBar({ analytics }: { analytics: TrackingAnalytics }) {
           Terapkan
         </button>
       </form>
-      <p className="mt-4 text-sm text-muted-foreground">
+      <p className="mt-4 hidden text-sm text-muted-foreground lg:block">
         {analytics.range.label} · {analytics.selectedBranch ?? "Semua cabang"} ·
         WIB
       </p>
-    </section>
+    </CollapsibleFilters>
   );
 }
 
@@ -211,7 +221,7 @@ function Overview({ analytics }: { analytics: TrackingAnalytics }) {
     <div className="mt-8 space-y-6">
       {!hasData && (
         <section className="rounded-2xl bg-card p-6 sm:p-8">
-          <h2 className="font-serif text-2xl">
+          <h2 className="font-serif text-2xl font-bold">
             Belum ada event pada rentang ini
           </h2>
           <p className="mt-2 max-w-2xl leading-6 text-muted-foreground">
@@ -220,46 +230,53 @@ function Overview({ analytics }: { analytics: TrackingAnalytics }) {
           </p>
         </section>
       )}
-      <section className="grid gap-4 xl:grid-cols-[minmax(18rem,1.2fr)_repeat(3,minmax(0,1fr))]">
-        <div className="rounded-2xl bg-[var(--kgj-dark)] p-6 text-[var(--primary-foreground)] sm:p-7">
-          <p className="text-sm font-semibold text-[var(--kgj-on-dark-muted)]">
-            Link Bio dibuka
+      <section
+        aria-labelledby="period-heading"
+        className="rounded-2xl bg-card p-6 sm:p-7"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="period-heading" className="font-serif text-2xl font-bold">
+            Ringkasan periode
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {analytics.range.label} · WIB
           </p>
-          <p className="mt-5 font-serif text-5xl font-bold tabular-nums">
-            {count(analytics.totals.PageView)}
-          </p>
-          <p className="mt-4 text-sm leading-6 text-[var(--kgj-on-dark-muted)]">
-            {periodChange(
+        </div>
+        <dl className="mt-5 grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+          <Metric
+            label="Link Bio dibuka"
+            value={count(analytics.totals.PageView)}
+            note={periodChange(
               analytics.totals.PageView,
               analytics.previousTotals.PageView,
             )}
-          </p>
-          <p className="mt-2 text-sm leading-6 text-[var(--kgj-on-dark-muted)]">
-            Setiap reload tercatat sebagai pembukaan baru.
-          </p>
-        </div>
-        <Metric
-          label="Klik WhatsApp"
-          value={count(analytics.totals.Contact)}
-          note={periodChange(
-            analytics.totals.Contact,
-            analytics.previousTotals.Contact,
-          )}
-        />
-        <Metric
-          label="Konversi WhatsApp"
-          value={percentage(analytics.whatsappConversion)}
-          note="Contact ÷ PageView"
-          featured
-        />
-        <Metric
-          label="Klik tautan"
-          value={count(analytics.totals.LinkClick)}
-          note={periodChange(
-            analytics.totals.LinkClick,
-            analytics.previousTotals.LinkClick,
-          )}
-        />
+          />
+          <Metric
+            label="Klik WhatsApp"
+            value={count(analytics.totals.Contact)}
+            note={periodChange(
+              analytics.totals.Contact,
+              analytics.previousTotals.Contact,
+            )}
+          />
+          <Metric
+            label="Rasio klik WhatsApp"
+            value={percentage(analytics.whatsappConversion)}
+            note={previousRatio(analytics.previousTotals)}
+          />
+          <Metric
+            label="Klik tautan"
+            value={count(analytics.totals.LinkClick)}
+            note={periodChange(
+              analytics.totals.LinkClick,
+              analytics.previousTotals.LinkClick,
+            )}
+          />
+        </dl>
+        <p className="mt-5 text-sm text-muted-foreground">
+          Link Bio dibuka menghitung setiap pembukaan halaman, termasuk muat
+          ulang.
+        </p>
       </section>
 
       <section
@@ -268,18 +285,17 @@ function Overview({ analytics }: { analytics: TrackingAnalytics }) {
       >
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 id="trend-heading" className="font-serif text-3xl">
+            <h2 id="trend-heading" className="font-serif text-2xl font-bold">
               Tren perjalanan pengunjung
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Volume event harian; setiap warna tetap memakai event kanonis yang
-              sama, termasuk klik tautan CMS.
+              Jumlah harian halaman dibuka, klik WhatsApp, dan klik tautan.
             </p>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-muted-foreground">
-            <Legend color="bg-[var(--kgj-dark)]" label="PageView" />
-            <Legend color="bg-[var(--kgj-accent-soft)]" label="Contact" />
-            <Legend color="bg-secondary" label="LinkClick" />
+            <Legend color="bg-[var(--kgj-dark)]" label="Link Bio dibuka" />
+            <Legend color="bg-[var(--kgj-accent-soft)]" label="Klik WhatsApp" />
+            <Legend color="bg-secondary" label="Klik tautan" />
           </div>
         </div>
         <TrendChart trend={analytics.trend} />
@@ -289,10 +305,8 @@ function Overview({ analytics }: { analytics: TrackingAnalytics }) {
         <PerformanceTable analytics={analytics} />
         <AttributionPanels analytics={analytics} />
       </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <TechnicalPanels analytics={analytics} />
-        <ProviderPanels analytics={analytics} />
-      </div>
+      <TechnicalPanels analytics={analytics} />
+      <ProviderPanels analytics={analytics} />
     </div>
   );
 }
@@ -301,20 +315,18 @@ function Metric({
   label,
   value,
   note,
-  featured = false,
 }: {
   label: string;
   value: string;
   note: string;
-  featured?: boolean;
 }) {
   return (
-    <div
-      className={`rounded-2xl p-6 sm:p-7 ${featured ? "bg-[var(--kgj-accent-soft)]" : "bg-card"}`}
-    >
-      <p className="text-sm font-semibold text-muted-foreground">{label}</p>
-      <p className="mt-5 font-serif text-4xl font-bold tabular-nums">{value}</p>
-      <p className="mt-4 text-sm text-muted-foreground">{note}</p>
+    <div className="border-l border-border pl-4">
+      <dt className="text-sm font-semibold text-muted-foreground">{label}</dt>
+      <dd className="mt-2 font-serif text-3xl font-bold tabular-nums">
+        {value}
+      </dd>
+      <dd className="mt-1 text-sm text-muted-foreground">{note}</dd>
     </div>
   );
 }
@@ -351,22 +363,22 @@ function TrendChart({ trend }: { trend: TrackingAnalytics["trend"] }) {
                 value={day.PageView}
                 maximum={maximum}
                 color="bg-[var(--kgj-dark)]"
-                label={`${day.label}: ${day.PageView} PageView`}
+                label={`${day.label}: ${day.PageView} dibuka`}
               />
               <Bar
                 value={day.Contact}
                 maximum={maximum}
                 color="bg-[var(--kgj-accent-soft)]"
-                label={`${day.label}: ${day.Contact} Contact`}
+                label={`${day.label}: ${day.Contact} klik WhatsApp`}
               />
               <Bar
                 value={day.LinkClick}
                 maximum={maximum}
                 color="bg-secondary"
-                label={`${day.label}: ${day.LinkClick} LinkClick`}
+                label={`${day.label}: ${day.LinkClick} klik tautan`}
               />
             </div>
-            <span className="text-center text-[0.68rem] text-muted-foreground">
+            <span className="text-center text-[0.68rem] whitespace-nowrap text-muted-foreground">
               {index % Math.max(1, Math.ceil(trend.length / 6)) === 0
                 ? day.label
                 : ""}
@@ -405,15 +417,13 @@ function PerformanceTable({ analytics }: { analytics: TrackingAnalytics }) {
       className="rounded-2xl bg-card p-6 sm:p-8"
       aria-labelledby="performance-heading"
     >
-      <h2 id="performance-heading" className="font-serif text-3xl">
+      <h2 id="performance-heading" className="font-serif text-2xl font-bold">
         Kinerja cabang &amp; produk
       </h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Buka adalah total PageView, jadi reload dihitung lagi. Kunjungan halaman
-        cabang ditentukan dari URL event; konteks produk dan Contact tetap
-        berasal dari event kanonis.
+        Dibuka dihitung dari alamat halaman cabang, termasuk muat ulang.
       </p>
-      <TableHeading columns={["Cabang", "Buka", "WhatsApp", "Konversi"]} />
+      <TableHeading columns={["Cabang", "Dibuka", "Klik WhatsApp", "Rasio"]} />
       {analytics.branchPerformance.length === 0 ? (
         <EmptyTable copy="Belum ada kinerja cabang pada rentang ini." />
       ) : (
@@ -484,15 +494,15 @@ function EmptyTable({ copy }: { copy: string }) {
 
 function AttributionPanels({ analytics }: { analytics: TrackingAnalytics }) {
   return (
-    <div className="space-y-6">
+    <div className="grid content-start gap-6 sm:grid-cols-2 xl:grid-cols-1">
       <Ranking
         title="Sumber kunjungan"
-        description="Sesi kunjungan halaman dikelompokkan menurut utm_source. Tanpa UTM source berarti URL kunjungan tidak memuat parameter tersebut."
+        description="Per sesi kunjungan, menurut utm_source pada tautan."
         rows={analytics.sources}
       />
       <Ranking
         title="Kampanye"
-        description="Sesi kunjungan halaman dikelompokkan menurut utm_campaign. Tanpa UTM campaign berarti URL kunjungan tidak memuat parameter tersebut."
+        description="Per sesi kunjungan, menurut utm_campaign pada tautan."
         rows={analytics.campaigns}
       />
     </div>
@@ -501,25 +511,25 @@ function AttributionPanels({ analytics }: { analytics: TrackingAnalytics }) {
 
 function TechnicalPanels({ analytics }: { analytics: TrackingAnalytics }) {
   return (
-    <div className="grid gap-6 sm:grid-cols-2">
+    <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
       <Ranking
         title="Perangkat"
-        description="Satu sesi kunjungan halaman dihitung satu kali. Reload tidak menambah sesi."
+        description="Per sesi kunjungan."
         rows={analytics.devices}
       />
       <Ranking
         title="Browser"
-        description="Satu sesi kunjungan halaman dihitung satu kali. Reload tidak menambah sesi."
+        description="Per sesi kunjungan."
         rows={analytics.browsers}
       />
       <Ranking
         title="Negara"
-        description="Satu sesi kunjungan halaman dihitung satu kali. Negara berasal dari header deployment bila tersedia."
+        description="Per sesi kunjungan, bila lokasi tersedia."
         rows={analytics.countries}
       />
       <Ranking
-        title="Kota (minimum 5 event)"
-        description="Ditampilkan hanya bila kategori kota memiliki sedikitnya lima event. Nilai tetap dihitung per sesi kunjungan halaman."
+        title="Kota"
+        description="Per sesi kunjungan; kota dengan kurang dari lima event tidak ditampilkan."
         rows={analytics.cities}
       />
     </div>
@@ -543,7 +553,7 @@ function ProviderPanels({ analytics }: { analytics: TrackingAnalytics }) {
 
   return (
     <section className="rounded-2xl bg-card p-6 sm:p-8">
-      <h2 className="font-serif text-3xl">Laporan iklan eksternal</h2>
+      <h2 className="font-serif text-2xl font-bold">Laporan iklan eksternal</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
         Data ini dibaca langsung saat halaman dibuka dan tidak dicampur dengan
         event internal. Meta Pixel dan CAPI tetap berjalan terpisah dari laporan
@@ -623,7 +633,7 @@ function Ranking({
 }) {
   return (
     <section className="rounded-2xl bg-card p-6 sm:p-7">
-      <h2 className="font-serif text-2xl">{title}</h2>
+      <h2 className="font-serif text-2xl font-bold">{title}</h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         {description}
       </p>
@@ -660,7 +670,7 @@ function EventDetails({ analytics }: { analytics: TrackingAnalytics }) {
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="event-list-heading" className="font-serif text-3xl">
+          <h2 id="event-list-heading" className="font-serif text-2xl font-bold">
             Detail event
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -681,7 +691,9 @@ function EventDetails({ analytics }: { analytics: TrackingAnalytics }) {
       </a>
       {analytics.detailEvents.length === 0 ? (
         <div className="mt-6 border-y border-border py-8">
-          <h3 className="font-serif text-2xl">Tidak ada event yang cocok</h3>
+          <h3 className="font-serif text-2xl font-bold">
+            Tidak ada event yang cocok
+          </h3>
           <p className="mt-2 text-sm text-muted-foreground">
             Ubah filter atau pilih rentang waktu lain.
           </p>

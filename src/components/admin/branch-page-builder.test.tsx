@@ -105,7 +105,38 @@ describe("BranchPageBuilder", () => {
     );
     expect(
       screen.getByText(
-        "Halaman publik memakai susunan lama sampai blok diubah",
+        "Halaman publik masih memakai susunan sebelumnya. Perubahan pertama di kanvas langsung tayang.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("keeps the page's location and its own actions in the builder header", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        context={<nav aria-label="Lokasi halaman">Halaman Link Bio</nav>}
+        contextActions={<button type="button">Edit informasi halaman</button>}
+        initialRevision={1}
+        initialBlocks={[]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+    const header = screen
+      .getByRole("heading", { name: "Builder Link Bio" })
+      .closest("header") as HTMLElement;
+
+    expect(
+      within(header).getByRole("navigation", { name: "Lokasi halaman" }),
+    ).toBeVisible();
+    expect(
+      within(header).getByRole("button", { name: "Edit informasi halaman" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Klik blok di kanvas untuk mengubah isinya, seret untuk mengubah urutan, atau pilih Tambah blok untuk menambah bagian baru.",
       ),
     ).toBeVisible();
   });

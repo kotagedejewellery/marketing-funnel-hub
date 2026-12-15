@@ -25,7 +25,7 @@ export function PageCampaigns({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="page-campaigns" className="font-serif text-2xl">
+          <h2 id="page-campaigns" className="font-serif text-2xl font-bold">
             Konten unggulan
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -125,7 +125,7 @@ export function PageLinks({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="page-links" className="font-serif text-2xl">
+          <h2 id="page-links" className="font-serif text-2xl font-bold">
             Tautan tambahan
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">

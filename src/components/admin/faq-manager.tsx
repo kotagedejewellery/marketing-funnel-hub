@@ -29,7 +29,7 @@ export function FaqManager({
     <section className="mt-6 rounded-2xl bg-card p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="font-serif text-2xl">
+          <h2 className="font-serif text-2xl font-bold">
             {sharedTemplate ? "Template FAQ bawaan" : "FAQ"}
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">

@@ -116,7 +116,7 @@ export default async function SettingsPage() {
             className="rounded-2xl bg-card p-6 sm:p-7"
             aria-labelledby="identity-heading"
           >
-            <h3 id="identity-heading" className="font-serif text-xl font-bold">
+            <h3 id="identity-heading" className="font-serif text-2xl font-bold">
               Identitas &amp; standar KGJ
             </h3>
             <dl className="mt-5 grid gap-5">

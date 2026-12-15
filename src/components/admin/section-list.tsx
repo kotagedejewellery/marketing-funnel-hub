@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 
 import { FormFeedback } from "@/components/admin/admin-toast";
 import { changeContentSection } from "@/modules/admin/content/actions";
@@ -18,12 +18,16 @@ type Section = {
 
 const sectionSupportsLayout = (sectionKey: string) => sectionKey !== "footer";
 
+const pillClass =
+  "min-h-11 cursor-pointer rounded-full border border-border bg-card px-3 text-sm sm:px-4 font-semibold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40";
+
 export function SectionList({ sections }: { sections: Section[] }) {
   const [state, action, pending] = useActionState(changeContentSection, {
     message: "",
     errors: {},
     ok: false,
   });
+  const [openId, setOpenId] = useState<string | null>(null);
 
   return (
     <section
@@ -48,116 +52,145 @@ export function SectionList({ sections }: { sections: Section[] }) {
         </p>
       ) : (
         <ul className="divide-y divide-border">
-          {sections.map((section, index) => (
-            <li
-              key={section.id}
-              className="flex flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-6"
-            >
-              <div className="flex min-w-0 items-center gap-4">
-                <span
-                  aria-hidden="true"
-                  className="w-7 shrink-0 text-sm tabular-nums text-muted-foreground"
-                >
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div>
-                  <p className="font-semibold">{section.label}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {section.isActive ? "Tampil" : "Disembunyikan"}
-                  </p>
-                </div>
-              </div>
-              <form action={action} className="flex flex-wrap gap-2">
-                <input type="hidden" name="id" value={section.id} />
-                {sectionSupportsPublicTitle(section.sectionKey) && (
-                  <div className="flex min-h-11 items-center gap-2 text-sm">
-                    <label>
-                      <span className="sr-only">
-                        Judul publik {section.label}
-                      </span>
-                      <input
-                        name="publicTitle"
-                        defaultValue={section.publicTitle ?? ""}
-                        maxLength={160}
-                        placeholder="Judul publik (opsional)"
-                        className="min-h-11 min-w-48 border border-border bg-background px-3"
-                      />
-                    </label>
-                    <ActionButton
-                      operation="title"
-                      disabled={pending}
-                      pending={pending}
-                    >
-                      Simpan judul
-                    </ActionButton>
-                  </div>
-                )}
-                {sectionSupportsLayout(section.sectionKey) && (
-                  <>
-                    <label className="flex min-h-11 items-center gap-2 text-sm">
-                      <span>Jarak setelah</span>
-                      <select
-                        name="spacingAfter"
-                        defaultValue={section.spacingAfter}
-                        className="min-h-11 border border-border bg-background px-3"
+          {sections.map((section, index) => {
+            const hasTitle = sectionSupportsPublicTitle(section.sectionKey);
+            const hasLayout = sectionSupportsLayout(section.sectionKey);
+            const isOpen = openId === section.id;
+            const labelId = `section-${section.id}`;
+            const panelId = `section-settings-${section.id}`;
+            return (
+              <li
+                key={section.id}
+                aria-labelledby={labelId}
+                className="px-5 py-4 sm:px-6"
+              >
+                <form action={action}>
+                  <input type="hidden" name="id" value={section.id} />
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                    <div className="flex min-w-0 items-center gap-4">
+                      <span
+                        aria-hidden="true"
+                        className="w-7 shrink-0 text-sm tabular-nums text-muted-foreground"
                       >
-                        <option value="compact">Rapat</option>
-                        <option value="normal">Normal</option>
-                        <option value="relaxed">Lega</option>
-                      </select>
-                    </label>
-                    <label className="flex min-h-11 items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        name="showDivider"
-                        defaultChecked={section.showDivider}
-                        className="size-4 accent-primary"
-                      />
-                      Garis pemisah
-                    </label>
-                    <ActionButton
-                      operation="layout"
-                      disabled={pending}
-                      pending={pending}
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div className="min-w-0">
+                        <p id={labelId} className="font-semibold">
+                          {section.label}
+                        </p>
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                          {section.isActive ? "Tampil" : "Disembunyikan"}
+                          {hasTitle && section.publicTitle
+                            ? ` · Judul: ${section.publicTitle}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <ActionButton
+                        operation="up"
+                        pending={pending}
+                        disabled={
+                          pending ||
+                          section.sectionKey === "profile_logo" ||
+                          index === 0 ||
+                          sections[index - 1]?.sectionKey === "profile_logo"
+                        }
+                      >
+                        Naik
+                      </ActionButton>
+                      <ActionButton
+                        operation="down"
+                        pending={pending}
+                        disabled={
+                          pending ||
+                          section.sectionKey === "profile_logo" ||
+                          index === sections.length - 1 ||
+                          sections[index + 1]?.sectionKey === "profile_logo"
+                        }
+                      >
+                        Turun
+                      </ActionButton>
+                      <ActionButton
+                        operation={section.isActive ? "deactivate" : "activate"}
+                        disabled={pending}
+                        pending={pending}
+                      >
+                        {section.isActive ? "Sembunyikan" : "Tampilkan"}
+                      </ActionButton>
+                      {(hasTitle || hasLayout) && (
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-controls={panelId}
+                          onClick={() => setOpenId(isOpen ? null : section.id)}
+                          className={`${pillClass} ${isOpen ? "border-[var(--kgj-dark)] bg-secondary" : ""}`}
+                        >
+                          Atur
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {isOpen && (
+                    <div
+                      id={panelId}
+                      className="mt-4 grid gap-4 rounded-xl bg-secondary p-4 sm:ml-11 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
                     >
-                      Simpan jarak
-                    </ActionButton>
-                  </>
-                )}
-                <ActionButton
-                  operation="up"
-                  pending={pending}
-                  disabled={
-                    pending ||
-                    section.sectionKey === "profile_logo" ||
-                    index === 0 ||
-                    sections[index - 1]?.sectionKey === "profile_logo"
-                  }
-                >
-                  Naik
-                </ActionButton>
-                <ActionButton
-                  operation="down"
-                  pending={pending}
-                  disabled={
-                    pending ||
-                    section.sectionKey === "profile_logo" ||
-                    index === sections.length - 1 ||
-                    sections[index + 1]?.sectionKey === "profile_logo"
-                  }
-                >
-                  Turun
-                </ActionButton>
-                <ActionButton
-                  operation={section.isActive ? "deactivate" : "activate"}
-                  disabled={pending}
-                  pending={pending}
-                >
-                  {section.isActive ? "Sembunyikan" : "Tampilkan"}
-                </ActionButton>
-              </form>
-            </li>
-          ))}
+                      {hasTitle ? (
+                        <label className="block text-sm font-semibold">
+                          <span>Judul publik {section.label}</span>
+                          <input
+                            name="publicTitle"
+                            defaultValue={section.publicTitle ?? ""}
+                            maxLength={160}
+                            placeholder="Kosongkan untuk tanpa judul"
+                            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-card px-3 font-normal"
+                          />
+                        </label>
+                      ) : (
+                        <span className="hidden sm:block" />
+                      )}
+                      {hasLayout && (
+                        <>
+                          <label className="block text-sm font-semibold">
+                            <span>Jarak setelah</span>
+                            <select
+                              name="spacingAfter"
+                              defaultValue={section.spacingAfter}
+                              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-card px-3 font-normal"
+                            >
+                              <option value="compact">Rapat</option>
+                              <option value="normal">Normal</option>
+                              <option value="relaxed">Lega</option>
+                            </select>
+                          </label>
+                          <label className="flex min-h-11 items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              name="showDivider"
+                              defaultChecked={section.showDivider}
+                              className="size-4 accent-primary"
+                            />
+                            Garis pemisah
+                          </label>
+                        </>
+                      )}
+                      <button
+                        type="submit"
+                        name="operation"
+                        value="settings"
+                        disabled={pending}
+                        aria-busy={pending || undefined}
+                        className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Simpan
+                      </button>
+                    </div>
+                  )}
+                </form>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -170,7 +203,7 @@ function ActionButton({
   pending,
   children,
 }: {
-  operation: "up" | "down" | "activate" | "deactivate" | "title" | "layout";
+  operation: "up" | "down" | "activate" | "deactivate";
   disabled: boolean;
   pending: boolean;
   children: ReactNode;
@@ -182,7 +215,7 @@ function ActionButton({
       value={operation}
       disabled={disabled}
       aria-busy={pending || undefined}
-      className="min-h-11 cursor-pointer border border-border px-3 text-sm font-medium hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+      className={pillClass}
     >
       {children}
     </button>

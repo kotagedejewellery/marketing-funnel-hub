@@ -107,6 +107,15 @@ function timeOnly(value: Date) {
   }).format(value);
 }
 
+/** A `YYYY-MM-DD` filter date as Indonesian readers write it. */
+function filterDate(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
 function rowSelectionLabel(row: Row) {
   return `Pilih respons ${row.identity?.name ?? formatDate(row.submittedAt)}`;
 }
@@ -435,6 +444,64 @@ export function FormResponseTable({
   }
 
   const visibleRows = contactRows ?? rows;
+  const secondaryFilterCount = [
+    filters.productBranchId,
+    filters.whatsappStatus,
+    filters.sheetsStatus,
+  ].filter(Boolean).length;
+  const activeFilters = [
+    filters.branchId && {
+      key: "branchId",
+      label: "Cabang",
+      value:
+        branches.find((branch) => branch.id === filters.branchId)?.name ??
+        "Cabang terpilih",
+    },
+    filters.formId && {
+      key: "formId",
+      label: "Form",
+      value:
+        forms.find((form) => form.id === filters.formId)?.title ??
+        "Form terpilih",
+    },
+    filters.start && {
+      key: "start",
+      label: "Dari",
+      value: filterDate(filters.start),
+    },
+    filters.end && {
+      key: "end",
+      label: "Sampai",
+      value: filterDate(filters.end),
+    },
+    filters.productBranchId && {
+      key: "productBranchId",
+      label: "CTA WhatsApp",
+      value: (() => {
+        const product = products.find(
+          (item) => item.id === filters.productBranchId,
+        );
+        return product
+          ? `${product.productName} — ${product.branchName}`
+          : "CTA terpilih";
+      })(),
+    },
+    filters.whatsappStatus && {
+      key: "whatsappStatus",
+      label: "Status WhatsApp",
+      value:
+        filters.whatsappStatus === "continued"
+          ? "Lanjut WhatsApp diklik"
+          : "Belum dilanjutkan",
+    },
+    filters.sheetsStatus && {
+      key: "sheetsStatus",
+      label: "Google Sheets",
+      value: "Perlu ditinjau",
+    },
+  ].filter((filter): filter is { key: string; label: string; value: string } =>
+    Boolean(filter),
+  );
   const hasIdentityGuidance = visibleRows.some((row) => {
     const state = identityActionState(row);
     return state === "needs_setup" || state === "needs_publish";
@@ -481,11 +548,25 @@ export function FormResponseTable({
           </>
         }
         actions={
-          <div className="text-sm tabular-nums sm:text-right">
-            <p className="font-semibold">{total} respons cocok</p>
-            <p className="mt-1 text-muted-foreground">
-              {summary.continued} dari {summary.submitted} lanjut WhatsApp
-            </p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="text-sm tabular-nums xl:text-right">
+              <p className="font-semibold">{total} respons cocok</p>
+              <p className="mt-1 text-muted-foreground">
+                {summary.continued} dari {summary.submitted} lanjut WhatsApp
+              </p>
+            </div>
+            {filterError ? (
+              <span className="text-sm text-muted-foreground">
+                Perbaiki filter sebelum export.
+              </span>
+            ) : (
+              <a
+                href={`/api/admin/forms/export${queryFor(filters, { cursor: null })}`}
+                className="inline-flex min-h-11 items-center rounded-full border border-border bg-card px-5 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Export CSV (maks. 1.000)
+              </a>
+            )}
           </div>
         }
       />
@@ -508,7 +589,7 @@ export function FormResponseTable({
           </p>
         )}
 
-        <form onSubmit={searchContact} className="mt-5 flex flex-wrap gap-3">
+        <form onSubmit={searchContact} className="flex flex-wrap gap-3">
           <label className="min-w-[16rem] flex-1 text-sm font-semibold">
             Cari nomor atau email pengisi
             <input
@@ -543,101 +624,140 @@ export function FormResponseTable({
           </p>
         )}
 
-        <form
-          method="get"
-          className="mt-7 grid gap-4 border-y border-border py-5 sm:grid-cols-2 xl:grid-cols-4"
-        >
-          <FilterSelect
-            name="branchId"
-            label="Cabang"
-            value={filters.branchId ?? ""}
-            options={branches.map((branch) => ({
-              value: branch.id,
-              label: branch.name,
-            }))}
-            allLabel="Semua cabang"
-          />
-          <FilterSelect
-            name="formId"
-            label="Form"
-            value={filters.formId ?? ""}
-            options={forms.map((form) => ({
-              value: form.id,
-              label: form.title,
-            }))}
-            allLabel="Semua form"
-          />
-          <FilterSelect
-            name="productBranchId"
-            label="CTA WhatsApp"
-            value={filters.productBranchId ?? ""}
-            options={products.map((product) => ({
-              value: product.id,
-              label: `${product.productName} — ${product.branchName}`,
-            }))}
-            allLabel="Semua CTA"
-          />
-          <FilterSelect
-            name="whatsappStatus"
-            label="Status WhatsApp"
-            value={filters.whatsappStatus ?? ""}
-            options={[
-              { value: "continued", label: "Lanjut WhatsApp diklik" },
-              { value: "pending", label: "Belum dilanjutkan" },
-            ]}
-            allLabel="Semua status"
-          />
-          <FilterSelect
-            name="sheetsStatus"
-            label="Google Sheets"
-            value={filters.sheetsStatus ?? ""}
-            options={[{ value: "needs_review", label: "Perlu ditinjau" }]}
-            allLabel="Semua pengiriman"
-          />
-          <label className="block text-sm font-semibold">
-            Dari tanggal
-            <input
-              type="date"
-              name="start"
-              defaultValue={filters.start ?? ""}
-              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+        <form method="get" className="mt-6 border-t border-border pt-5">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
+            <FilterSelect
+              name="branchId"
+              label="Cabang"
+              value={filters.branchId ?? ""}
+              options={branches.map((branch) => ({
+                value: branch.id,
+                label: branch.name,
+              }))}
+              allLabel="Semua cabang"
             />
-          </label>
-          <label className="block text-sm font-semibold">
-            Sampai tanggal
-            <input
-              type="date"
-              name="end"
-              defaultValue={filters.end ?? ""}
-              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+            <FilterSelect
+              name="formId"
+              label="Form"
+              value={filters.formId ?? ""}
+              options={forms.map((form) => ({
+                value: form.id,
+                label: form.title,
+              }))}
+              allLabel="Semua form"
             />
-          </label>
-          <div className="flex flex-wrap gap-3 sm:col-span-2 xl:col-span-4">
+            <label className="block text-sm font-semibold">
+              Dari tanggal
+              <input
+                type="date"
+                name="start"
+                defaultValue={filters.start ?? ""}
+                className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+              />
+            </label>
+            <label className="block text-sm font-semibold">
+              Sampai tanggal
+              <input
+                type="date"
+                name="end"
+                defaultValue={filters.end ?? ""}
+                className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+              />
+            </label>
             <button
               type="submit"
-              className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 sm:col-span-2 sm:justify-self-start xl:col-span-1"
             >
               Terapkan filter
             </button>
-            {filterError ? (
-              <span className="inline-flex min-h-11 items-center px-3 text-sm text-muted-foreground">
-                Perbaiki filter sebelum export.
-              </span>
-            ) : (
-              <a
-                href={`/api/admin/forms/export${queryFor(filters, { cursor: null })}`}
-                className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                Export CSV (maks. 1.000)
-              </a>
-            )}
-            <Link
-              href="/admin/form-responses"
-              className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold underline underline-offset-4"
-            >
-              Reset filter
-            </Link>
           </div>
+          <details open={secondaryFilterCount > 0} className="group mt-4">
+            <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-1 text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+              >
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+              {secondaryFilterCount
+                ? `Filter lainnya (${secondaryFilterCount} aktif)`
+                : "Filter lainnya"}
+            </summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+              <FilterSelect
+                name="productBranchId"
+                label="CTA WhatsApp"
+                value={filters.productBranchId ?? ""}
+                options={products.map((product) => ({
+                  value: product.id,
+                  label: `${product.productName} — ${product.branchName}`,
+                }))}
+                allLabel="Semua CTA"
+              />
+              <FilterSelect
+                name="whatsappStatus"
+                label="Status WhatsApp"
+                value={filters.whatsappStatus ?? ""}
+                options={[
+                  { value: "continued", label: "Lanjut WhatsApp diklik" },
+                  { value: "pending", label: "Belum dilanjutkan" },
+                ]}
+                allLabel="Semua status"
+              />
+              <FilterSelect
+                name="sheetsStatus"
+                label="Google Sheets"
+                value={filters.sheetsStatus ?? ""}
+                options={[{ value: "needs_review", label: "Perlu ditinjau" }]}
+                allLabel="Semua pengiriman"
+              />
+            </div>
+          </details>
+          {activeFilters.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {activeFilters.map((filter) => (
+                <Link
+                  key={filter.key}
+                  href={
+                    queryFor(filters, { [filter.key]: null, cursor: null }) ||
+                    "?"
+                  }
+                  aria-label={`Hapus filter ${filter.label}: ${filter.value}`}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-full bg-secondary py-1 pr-2 pl-3 text-sm hover:bg-[var(--kgj-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  <span>
+                    <span className="text-muted-foreground">
+                      {filter.label}:
+                    </span>{" "}
+                    <span className="font-semibold">{filter.value}</span>
+                  </span>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    className="size-3.5"
+                  >
+                    <path d="M6 6l12 12 M18 6L6 18" />
+                  </svg>
+                </Link>
+              ))}
+              <Link
+                href="/admin/form-responses"
+                className="inline-flex min-h-9 items-center px-2 text-sm font-semibold underline underline-offset-4"
+              >
+                Reset filter
+              </Link>
+            </div>
+          )}
         </form>
         {filterError && (
           <p role="alert" className="mt-4 text-sm text-destructive">
@@ -914,7 +1034,7 @@ export function FormResponseTable({
           </>
         ) : (
           <div className="mt-6 border-y border-border py-8">
-            <h2 className="font-serif text-2xl">
+            <h2 className="font-serif text-2xl font-bold">
               {contactRows
                 ? "Tidak ada respons dengan kontak ini"
                 : "Tidak ada respons yang cocok"}
@@ -964,7 +1084,10 @@ export function FormResponseTable({
           className="kgj-admin-dialog m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border-0 bg-card p-0 text-foreground shadow-[0_24px_80px_-24px_rgba(40,33,28,0.5)] backdrop:bg-[rgba(40,33,28,0.6)]"
         >
           <div className="sticky top-0 flex items-center justify-between gap-4 border-b border-border bg-card px-6 py-4">
-            <h2 id="response-detail-title" className="font-serif text-2xl">
+            <h2
+              id="response-detail-title"
+              className="font-serif text-2xl font-bold"
+            >
               {detail?.title ?? "Respons form"}
             </h2>
             <button

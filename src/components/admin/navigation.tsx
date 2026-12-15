@@ -158,7 +158,7 @@ function NavLinks({
                         : item.label
                       : undefined
                   }
-                  className={`group relative flex min-h-11 items-center rounded-xl text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kgj-accent-soft)] motion-reduce:transition-none ${collapsed ? "mx-auto size-11 justify-center" : "gap-3 px-3"} ${active ? "bg-card text-[var(--kgj-dark)] shadow-[0_8px_20px_-14px_rgba(0,0,0,0.8)]" : "text-[var(--kgj-on-dark-muted)] hover:bg-white/10 hover:text-[var(--primary-foreground)]"}`}
+                  className={`group relative flex min-h-11 items-center rounded-xl text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kgj-accent-soft)] motion-reduce:transition-none ${collapsed ? "mx-auto size-11 justify-center" : "gap-3 px-3"} ${active ? "bg-card text-[var(--kgj-dark)]" : "text-[var(--kgj-on-dark-muted)] hover:bg-white/10 hover:text-[var(--primary-foreground)]"}`}
                 >
                   <Icon path={item.icon} />
                   {collapsed ? (
@@ -272,20 +272,12 @@ export function AdminSidebar({
   }
 
   return (
-    <div className="kgj-admin-rail relative flex h-full flex-col bg-[var(--kgj-dark)] px-2.5 pt-10 pb-8 shadow-[0_20px_45px_-32px_rgba(40,33,28,0.7)]">
-      <span
-        aria-hidden="true"
-        className="absolute top-0 left-1/2 z-20 size-11 -translate-x-1/2 -translate-y-1/2 rounded-full bg-background"
-      />
-      <span
-        aria-hidden="true"
-        className="absolute bottom-0 left-1/2 z-20 size-11 -translate-x-1/2 translate-y-1/2 rounded-full bg-background"
-      />
+    <div className="flex h-full flex-col bg-[var(--kgj-dark)] px-3 pt-7 pb-4">
       <Brand collapsed={collapsed} />
       <nav
         id="admin-sidebar-navigation"
         aria-label="Navigasi admin"
-        className="mt-7 min-h-0 flex-1"
+        className="mt-8 min-h-0 flex-1"
       >
         <NavLinks
           role={role}

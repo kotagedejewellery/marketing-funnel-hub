@@ -59,6 +59,7 @@ export const sectionActionSchema = z.object({
     "deactivate",
     "title",
     "layout",
+    "settings",
   ]),
   publicTitle: z
     .string()

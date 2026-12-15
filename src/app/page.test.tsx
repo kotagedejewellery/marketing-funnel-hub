@@ -308,6 +308,48 @@ describe("public Link Bio", () => {
     );
   });
 
+  it("hides a link list title in a saved page order until a link of its kind is placed", () => {
+    const link = {
+      id: "link-1",
+      label: "Lokasi toko",
+      url: "https://example.com/lokasi",
+      linkType: "secondary" as const,
+      platform: null,
+      iconKey: null,
+      buttonStyle: "primary" as const,
+      metaEventName: null,
+    };
+    const titleBlock = (sectionKey: string, publicTitle: string) => ({
+      kind: "section" as const,
+      section: {
+        sectionKey,
+        publicTitle,
+        spacingAfter: "normal" as const,
+        showDivider: false,
+      },
+    });
+
+    render(
+      <LinkBio
+        content={{
+          ...emptyContent,
+          links: [link],
+          blocks: [
+            titleBlock("secondary_links", "Tautan lainnya"),
+            { kind: "link", link },
+            titleBlock("social_links", "Temukan kami"),
+          ],
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Tautan lainnya" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Lokasi toko" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Temukan kami" })).toBeNull();
+  });
+
   it("shows gallery images independently from WhatsApp products", () => {
     render(
       <LinkBio

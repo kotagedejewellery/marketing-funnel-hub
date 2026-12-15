@@ -31,7 +31,7 @@ export default async function AdminLayout({
     <div
       data-admin-shell
       data-sidebar={collapsed ? "collapsed" : "expanded"}
-      className="kgj-admin group/shell min-h-dvh pb-10 text-foreground transition-[padding] duration-200 ease-out motion-reduce:transition-none lg:pl-[17rem] lg:data-[sidebar=collapsed]:pl-24"
+      className="kgj-admin group/shell min-h-dvh pb-10 text-foreground transition-[padding] duration-200 ease-out motion-reduce:transition-none lg:pl-64 lg:data-[sidebar=collapsed]:pl-[4.5rem]"
     >
       <AdminToastProvider>
         <Suspense fallback={null}>
@@ -60,7 +60,7 @@ export default async function AdminLayout({
             variant="bar"
           />
         </header>
-        <aside className="fixed inset-y-0 left-4 z-20 hidden w-60 transition-[width] duration-200 ease-out group-data-[sidebar=collapsed]/shell:w-16 motion-reduce:transition-none lg:block">
+        <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 transition-[width] duration-200 ease-out group-data-[sidebar=collapsed]/shell:w-[4.5rem] motion-reduce:transition-none lg:block">
           <AdminSidebar
             role={profile.role}
             displayName={displayName}
@@ -70,7 +70,7 @@ export default async function AdminLayout({
         </aside>
         <main
           id="admin-content"
-          className="mx-auto w-full max-w-[80rem] min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10"
+          className="w-full min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10 2xl:px-12"
         >
           {children}
         </main>

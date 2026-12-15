@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { eq, inArray, or } from "drizzle-orm";
+import { eq, inArray, like, or } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -33,6 +33,7 @@ import {
 } from "@/modules/form-submissions/management";
 
 import { getAdminDashboard } from "./dashboard";
+import { branchPageUrl } from "./tracking/data";
 
 type Fixture = {
   run: string;
@@ -135,6 +136,16 @@ async function addSubmission(
     });
 }
 
+function pageView(eventTime: Date, pageUrl: string) {
+  return {
+    eventId: `${fixture!.run}-${randomUUID()}`,
+    anonymousSessionId: `${fixture!.run}-session`,
+    eventName: "PageView",
+    eventTime,
+    pageUrl,
+  };
+}
+
 function contact(eventTime: Date) {
   return {
     eventId: `${fixture!.run}-${randomUUID()}`,
@@ -165,7 +176,11 @@ afterEach(async () => {
   await db
     .delete(events)
     .where(
-      or(inArray(events.branchId, branchIds), eq(events.productId, productId)),
+      or(
+        inArray(events.branchId, branchIds),
+        eq(events.productId, productId),
+        like(events.eventId, `${fixture.run}-%`),
+      ),
     );
   await db.delete(auditLogs).where(eq(auditLogs.adminId, adminId));
   await db
@@ -275,6 +290,9 @@ describe("admin dashboard", () => {
         contact(minutesAgo(60)),
         contact(daysAgo(2)),
         contact(daysAgo(9)),
+        pageView(minutesAgo(50), branchPageUrl(`dashboard-active-${run}`)),
+        pageView(daysAgo(3), branchPageUrl(`dashboard-active-${run}`)),
+        pageView(daysAgo(9), branchPageUrl(`dashboard-active-${run}`)),
       ]);
     await addSubmission(minutesAgo(30), { status: "failed" });
     await addSubmission(daysAgo(10));
@@ -313,11 +331,13 @@ describe("admin dashboard", () => {
           id: branchIds[0],
           name: `Cabang aktif ${run}`,
           isActive: true,
+          opens: 2,
           contacts: 2,
         }),
         expect.objectContaining({
           id: branchIds[1],
           isActive: false,
+          opens: 0,
           contacts: 0,
         }),
       ]),

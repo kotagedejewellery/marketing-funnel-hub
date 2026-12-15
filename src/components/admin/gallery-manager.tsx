@@ -36,7 +36,7 @@ export function GalleryManager({
     <section className="rounded-2xl bg-card p-6 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="font-serif text-2xl">Galeri Produk</h2>
+          <h2 className="font-serif text-2xl font-bold">Galeri Produk</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
             Galeri visual ini berdiri sendiri dan tidak mengubah tombol
             WhatsApp. Tambahkan gambar sebanyak yang dibutuhkan; enam gambar

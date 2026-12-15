@@ -148,7 +148,10 @@ export function GoogleReviewManager({
       aria-labelledby="google-reviews-admin-title"
     >
       <div>
-        <h2 id="google-reviews-admin-title" className="font-serif text-2xl">
+        <h2
+          id="google-reviews-admin-title"
+          className="font-serif text-2xl font-bold"
+        >
           Ulasan Google
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">

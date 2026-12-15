@@ -23,12 +23,12 @@ export function PagePreview({
 
   return (
     <section
-      className={`${embedded ? "rounded-2xl bg-card p-5 2xl:sticky 2xl:top-6" : "rounded-2xl bg-card p-5 xl:sticky xl:top-6"} 2xl:self-start`}
+      className={`${embedded ? "sm:rounded-2xl sm:bg-card sm:p-5 2xl:sticky 2xl:top-6" : "rounded-2xl bg-card p-5 xl:sticky xl:top-6"} 2xl:self-start`}
       aria-label={`Pratinjau ${title}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-serif text-2xl">Pratinjau Builder</h2>
+          <h2 className="font-serif text-2xl font-bold">Pratinjau Builder</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Menampilkan halaman yang sedang tayang · tanpa tracking. Blok yang
             belum lengkap tidak ditampilkan.
@@ -52,7 +52,11 @@ export function PagePreview({
           </a>
         </div>
       </div>
-      <div className="mx-auto mt-5 w-full max-w-[390px] overflow-hidden rounded-[1.75rem] border-8 border-[var(--kgj-dark)] bg-background shadow-[0_20px_45px_-32px_rgba(40,33,28,0.7)]">
+      {/* On a phone the admin screen is already a phone: the embedded frame
+          drops its device border and spans the canvas, whose padding is p-5. */}
+      <div
+        className={`${embedded ? "-mx-5 border-y-4 sm:mx-auto sm:w-full sm:max-w-[390px] sm:rounded-[1.75rem] sm:border-8" : "mx-auto w-full max-w-[390px] rounded-[1.75rem] border-8"} mt-5 overflow-hidden border-[var(--kgj-dark)] bg-background shadow-[0_20px_45px_-32px_rgba(40,33,28,0.7)]`}
+      >
         <iframe
           key={revision}
           title={`Pratinjau Link Bio ${title}`}

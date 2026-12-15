@@ -250,13 +250,15 @@ function countryLabel(countryCode: string | null) {
   return `${countryNames.of(countryCode) ?? countryCode} (${countryCode})`;
 }
 
-function branchPageUrl(slug: string) {
+/** The canonical page URL a branch's PageView events carry. */
+export function branchPageUrl(slug: string) {
   return new URL(`/${slug}`, serverEnv.NEXT_PUBLIC_SITE_URL)
     .toString()
     .replace(/\/$/, "");
 }
 
-function rootPageUrl() {
+/** The page URL of the home page, served by the default branch. */
+export function rootPageUrl() {
   return new URL("/", serverEnv.NEXT_PUBLIC_SITE_URL).toString();
 }
 

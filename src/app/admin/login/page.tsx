@@ -8,7 +8,7 @@ export default async function AdminLoginPage() {
   if (access.status === "authorized") redirect("/admin");
 
   return (
-    <main className="kgj-admin grid min-h-dvh text-foreground lg:grid-cols-2">
+    <main className="kgj-admin grid min-h-dvh grid-rows-[auto_1fr] text-foreground lg:grid-cols-2 lg:grid-rows-none">
       <section className="flex flex-col justify-between border-b border-border bg-secondary px-6 py-8 sm:px-10 lg:border-r lg:border-b-0 lg:px-16 lg:py-12">
         <p className="font-serif text-xl font-bold">
           Kotagede Jewellery{" "}
