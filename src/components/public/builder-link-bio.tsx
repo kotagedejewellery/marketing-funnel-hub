@@ -28,6 +28,27 @@ function bypassImageOptimization(url: string) {
   );
 }
 
+const textAlignClasses = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right",
+} as const;
+
+const imageRatioClasses = {
+  original: "h-auto",
+  "1:1": "aspect-square object-cover",
+  "4:5": "aspect-[4/5] object-cover",
+  "16:9": "aspect-video object-cover",
+} as const;
+
+const buttonStyleClasses = {
+  primary:
+    "bg-[#0e0d0d] text-[var(--primary-foreground)] shadow-[0_12px_26px_-18px_rgba(40,33,28,0.65)] hover:-translate-y-0.5",
+  soft: "bg-[var(--kgj-accent-soft)] text-foreground hover:bg-[var(--kgj-accent)]",
+  outline:
+    "border border-foreground bg-background text-foreground hover:bg-secondary",
+} as const;
+
 function WhatsAppIcon() {
   return (
     <svg
@@ -44,11 +65,16 @@ function WhatsAppIcon() {
 function ProductCta({
   product,
   branchName,
+  block,
 }: {
   product: PublicContent["products"][number];
   branchName: string;
+  block?: Extract<PageBuilderBlock, { type: "product_cta" }>;
 }) {
   const destination = product.branches[0];
+  const style = block?.buttonStyle ?? "primary";
+  const onDark = style === "primary";
+  const showDescription = block?.showDescription ?? true;
   return (
     <article data-track-product-id={product.id}>
       {destination ? (
@@ -56,20 +82,26 @@ function ProductCta({
           href={destination.whatsappUrl}
           data-track="whatsapp"
           data-track-branch-id={destination.id}
-          className="group flex min-h-20 w-full items-center gap-4 rounded-2xl bg-[#0e0d0d] px-5 py-4 text-[var(--primary-foreground)] shadow-[0_12px_26px_-18px_rgba(40,33,28,0.65)] transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none"
+          className={`group flex min-h-20 w-full items-center gap-4 rounded-2xl px-5 py-4 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none ${buttonStyleClasses[style]}`}
           aria-label={`${destination.ctaLabel}, WhatsApp ${branchName}`}
         >
           <WhatsAppIcon />
-          <div className="min-w-0 flex-1 text-center">
+          <div
+            className={`min-w-0 flex-1 ${textAlignClasses[block?.textAlign ?? "center"]}`}
+          >
             <h3 className="font-serif text-base leading-snug font-bold break-words sm:text-lg">
               {product.name}
             </h3>
-            {product.description && (
-              <p className="mt-1 text-xs leading-5 whitespace-pre-line text-[var(--kgj-on-dark-muted)] sm:text-sm">
+            {showDescription && product.description && (
+              <p
+                className={`mt-1 text-xs leading-5 whitespace-pre-line sm:text-sm ${onDark ? "text-[var(--kgj-on-dark-muted)]" : "text-muted-foreground"}`}
+              >
                 {product.description}
               </p>
             )}
-            <p className="mt-1 text-xs font-bold text-[var(--kgj-accent-soft)]">
+            <p
+              className={`mt-1 text-xs font-bold ${onDark ? "text-[var(--kgj-accent-soft)]" : "underline underline-offset-4"}`}
+            >
               {destination.ctaLabel}
             </p>
           </div>
@@ -126,14 +158,24 @@ function CustomLinkIcon({ iconKey }: { iconKey: string | null }) {
   );
 }
 
-function LinkCta({ link }: { link: PublicContent["links"][number] }) {
-  const primary = link.linkType === "cta";
-  const customClass =
-    link.buttonStyle === "outline"
-      ? "border border-foreground bg-background text-foreground hover:bg-secondary"
-      : link.buttonStyle === "soft"
-        ? "bg-[var(--kgj-accent-soft)] text-foreground hover:bg-[var(--kgj-accent)]"
-        : "bg-[#0e0d0d] text-[var(--primary-foreground)] shadow-[0_12px_26px_-18px_rgba(40,33,28,0.65)] hover:-translate-y-0.5";
+function LinkCta({
+  link,
+  block,
+}: {
+  link: PublicContent["links"][number];
+  block?: Extract<PageBuilderBlock, { type: "link" }>;
+}) {
+  // Without a block style, a custom button keeps its own style and any other
+  // link stays a card.
+  const style =
+    block?.buttonStyle ??
+    (link.linkType === "cta"
+      ? link.buttonStyle === "outline" || link.buttonStyle === "soft"
+        ? link.buttonStyle
+        : "primary"
+      : "card");
+  const primary = style !== "card";
+  const customClass = primary ? buttonStyleClasses[style] : "";
   return (
     <a
       href={link.url}
@@ -146,7 +188,11 @@ function LinkCta({ link }: { link: PublicContent["links"][number] }) {
       }
     >
       {primary && <CustomLinkIcon iconKey={link.iconKey} />}
-      <span className="min-w-0 flex-1 break-words">{link.label}</span>
+      <span
+        className={`min-w-0 flex-1 break-words ${textAlignClasses[block?.textAlign ?? "left"]}`}
+      >
+        {link.label}
+      </span>
     </a>
   );
 }
@@ -217,11 +263,21 @@ export function BuilderSection({
   const { sectionKey } = section;
   const publicTitle = resolvedSectionTitle(section.publicTitle, block.title);
   const titleId = `${sectionKey}-title-${block.id}`;
+  const appearance = block.appearance ?? {};
 
   switch (sectionKey) {
     case "profile_logo": {
+      const logoSize = {
+        sm: { box: "size-16", text: "text-2xl", px: 64 },
+        md: { box: "size-24", text: "text-3xl", px: 96 },
+        lg: { box: "size-32", text: "text-4xl", px: 128 },
+      }[appearance.logoSize ?? "md"];
+      const logoShape =
+        appearance.logoShape === "rounded" ? "rounded-2xl" : "rounded-full";
       const fallback = (
-        <div className="flex size-24 shrink-0 items-center justify-center rounded-full bg-[var(--kgj-dark)] font-serif text-3xl font-bold text-[var(--kgj-accent-soft)]">
+        <div
+          className={`flex shrink-0 items-center justify-center bg-[var(--kgj-dark)] font-serif font-bold text-[var(--kgj-accent-soft)] ${logoSize.box} ${logoSize.text} ${logoShape}`}
+        >
           KJ
         </div>
       );
@@ -234,10 +290,10 @@ export function BuilderSection({
             <PublicImage
               src={content.site.logoUrl}
               alt={`Logo ${content.site.siteName}`}
-              width={192}
-              height={192}
-              sizes="96px"
-              className="size-24 rounded-full bg-card object-contain p-2 shadow-[0_12px_28px_-18px_rgba(40,33,28,0.55)]"
+              width={logoSize.px * 2}
+              height={logoSize.px * 2}
+              sizes={`${logoSize.px}px`}
+              className={`bg-card object-contain p-2 shadow-[0_12px_28px_-18px_rgba(40,33,28,0.55)] ${logoSize.box} ${logoShape}`}
               unoptimized={bypassImageOptimization(content.site.logoUrl)}
               fallback={fallback}
             />
@@ -255,12 +311,26 @@ export function BuilderSection({
       ) {
         return null;
       }
+      const headerAlign = appearance.textAlign ?? "center";
+      const nameSize = {
+        sm: "text-2xl sm:text-3xl",
+        md: "text-3xl sm:text-4xl",
+        lg: "text-4xl sm:text-5xl",
+      }[appearance.nameSize ?? "md"];
       return (
         <section
-          className={`flex flex-col items-center px-3 text-center ${layoutClass}`}
+          className={`flex flex-col px-3 ${textAlignClasses[headerAlign]} ${
+            headerAlign === "left"
+              ? "items-start"
+              : headerAlign === "right"
+                ? "items-end"
+                : "items-center"
+          } ${layoutClass}`}
         >
           {content.site.showProfileName ? (
-            <h1 className="max-w-xl font-serif text-3xl leading-tight font-bold tracking-[-0.025em] text-balance break-words sm:text-4xl">
+            <h1
+              className={`max-w-xl font-serif leading-tight font-bold tracking-[-0.025em] text-balance break-words ${nameSize}`}
+            >
               {content.site.siteName}
             </h1>
           ) : null}
@@ -278,6 +348,12 @@ export function BuilderSection({
       );
     case "campaign_banner": {
       if (!content.campaign?.bannerUrl) return null;
+      const campaignTitle =
+        appearance.showTitle === false ? null : content.campaign.title;
+      const campaignDescription =
+        appearance.showDescription === false
+          ? null
+          : content.campaign.description;
       const banner = (
         <PublicImage
           src={content.campaign.bannerUrl}
@@ -285,7 +361,7 @@ export function BuilderSection({
           width={1080}
           height={1350}
           sizes="(min-width: 768px) 720px, calc(100vw - 32px)"
-          className="aspect-[4/5] w-full object-cover"
+          className={`w-full ${imageRatioClasses[appearance.imageRatio ?? "4:5"]}`}
           unoptimized={bypassImageOptimization(content.campaign.bannerUrl)}
         />
       );
@@ -303,16 +379,18 @@ export function BuilderSection({
           ) : (
             banner
           )}
-          {(content.campaign.title || content.campaign.description) && (
+          {(campaignTitle || campaignDescription) && (
             <div className="px-5 py-5 sm:px-6 sm:py-6">
-              {content.campaign.title && (
+              {campaignTitle && (
                 <h2 className="font-serif text-2xl leading-tight font-bold text-balance sm:text-3xl">
-                  {content.campaign.title}
+                  {campaignTitle}
                 </h2>
               )}
-              {content.campaign.description && (
-                <p className="mt-2 leading-7 whitespace-pre-line text-muted-foreground">
-                  {content.campaign.description}
+              {campaignDescription && (
+                <p
+                  className={`${campaignTitle ? "mt-2" : ""} leading-7 whitespace-pre-line text-muted-foreground`}
+                >
+                  {campaignDescription}
                 </p>
               )}
             </div>
@@ -322,20 +400,26 @@ export function BuilderSection({
     }
     case "gallery": {
       if (content.gallery.length === 0) return null;
-      const visible = content.gallery.slice(0, 6);
-      const remaining = content.gallery.slice(6);
+      const initialCount = appearance.galleryInitialCount ?? 6;
+      const visible = content.gallery.slice(0, initialCount);
+      const remaining = content.gallery.slice(initialCount);
+      const asGrid = appearance.galleryLayout === "grid";
       const galleryClass = (count: number) =>
-        count === 1
-          ? "mx-auto grid max-w-sm grid-cols-1 gap-3 sm:gap-4"
-          : count === 2
-            ? "flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0"
-            : "flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:pb-0";
+        asGrid
+          ? count === 1
+            ? "mx-auto grid max-w-sm grid-cols-1 gap-3 sm:gap-4"
+            : "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4"
+          : count === 1
+            ? "mx-auto grid max-w-sm grid-cols-1 gap-3 sm:gap-4"
+            : count === 2
+              ? "flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0"
+              : "flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:pb-0";
       const items = (rows: typeof content.gallery) =>
         rows.map((item) => (
           <li
             key={item.id}
             className={
-              rows.length >= 2
+              rows.length >= 2 && !asGrid
                 ? "w-[82%] shrink-0 snap-start sm:w-auto"
                 : undefined
             }
@@ -382,6 +466,7 @@ export function BuilderSection({
           )}
           <GalleryCarousel
             aria-label="Galeri produk"
+            autoplay={!asGrid && appearance.galleryAutoplay !== false}
             itemCount={visible.length}
             className={`${publicTitle ? "mt-5" : ""} ${galleryClass(visible.length)}`}
           >
@@ -399,6 +484,7 @@ export function BuilderSection({
               </summary>
               <GalleryCarousel
                 aria-label="Galeri produk tambahan"
+                autoplay={!asGrid && appearance.galleryAutoplay !== false}
                 itemCount={remaining.length}
                 className={`mt-5 ${galleryClass(remaining.length)}`}
               >
@@ -436,7 +522,12 @@ export function BuilderSection({
       ) : null;
     }
     case "google_reviews": {
-      const reviews = content.reviews;
+      const reviews = content.reviews
+        ? {
+            ...content.reviews,
+            items: content.reviews.items.slice(0, appearance.reviewLimit),
+          }
+        : null;
       if (!reviews?.items.length) return null;
       return (
         <section
@@ -532,10 +623,18 @@ export function BuilderSection({
             />
           )}
           <div
-            className={`${publicTitle ? "mt-5" : ""} divide-y divide-border overflow-hidden rounded-2xl bg-card px-5 sm:px-8`}
+            className={`${publicTitle ? "mt-5" : ""} divide-y divide-border ${
+              appearance.faqStyle === "line"
+                ? "border-y border-border"
+                : "overflow-hidden rounded-2xl bg-card px-5 sm:px-8"
+            }`}
           >
-            {content.faqs.map((faq) => (
-              <details key={faq.id} className="group py-2">
+            {content.faqs.map((faq, index) => (
+              <details
+                key={faq.id}
+                className="group py-2"
+                open={appearance.faqOpenFirst && index === 0 ? true : undefined}
+              >
                 <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-4 py-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
                   <span>{faq.question}</span>
                   <span
@@ -556,10 +655,14 @@ export function BuilderSection({
     case "footer":
       return (
         <footer
-          className={`flex flex-wrap items-center justify-between gap-3 border-t border-border pt-8 text-sm text-muted-foreground ${layoutClass}`}
+          className={`flex flex-wrap items-center gap-3 border-t border-border pt-8 text-sm text-muted-foreground ${
+            appearance.footerLayout === "center"
+              ? "flex-col justify-center text-center"
+              : "justify-between"
+          } ${layoutClass}`}
         >
           <span>{content.site.siteName}</span>
-          {content.site.privacyUrl && (
+          {appearance.showPrivacyLink !== false && content.site.privacyUrl && (
             <a
               className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
               href={content.site.privacyUrl}
@@ -619,7 +722,17 @@ export function BuilderFreeBlock({
         className={`max-w-full break-words ${headingClass} font-serif ${
           block.isBold === false ? "font-normal" : "font-bold"
         } ${block.isItalic ? "italic" : ""}`}
-        style={{ textAlign: block.textAlign ?? "left" }}
+        style={{
+          textAlign: block.textAlign ?? "left",
+          fontSize:
+            block.fontSize === undefined
+              ? undefined
+              : `${block.fontSize}${block.fontUnit ?? "px"}`,
+          lineHeight:
+            block.fontSize === undefined && block.lineHeight === undefined
+              ? undefined
+              : (block.lineHeight ?? 1.2),
+        }}
       >
         {block.text}
       </Heading>
@@ -636,11 +749,20 @@ export function BuilderFreeBlock({
     );
   if (block.type === "image" && imageUrl)
     return (
-      <img
-        src={imageUrl ?? ""}
-        alt={block.alt}
-        className="w-full rounded-2xl object-cover"
-      />
+      <figure>
+        <img
+          src={imageUrl ?? ""}
+          alt={block.alt}
+          className={`w-full ${imageRatioClasses[block.aspectRatio ?? "original"]} ${
+            block.corner === "square" ? "rounded-none" : "rounded-2xl"
+          }`}
+        />
+        {block.caption && (
+          <figcaption className="mt-2 text-center text-sm leading-6 text-muted-foreground">
+            {block.caption}
+          </figcaption>
+        )}
+      </figure>
     );
   if (block.type === "image") return null;
   if (block.type === "spacer")
@@ -740,6 +862,7 @@ export function BuilderLinkBio({
                   <ProductCta
                     product={product}
                     branchName={content.pageBranch.name}
+                    block={block}
                   />
                 </section>
               ) : null;
@@ -751,7 +874,7 @@ export function BuilderLinkBio({
                   key={block.id}
                   className={`${wrapperClass} mb-6 sm:mb-8`}
                 >
-                  <LinkCta link={link} />
+                  <LinkCta link={link} block={block} />
                 </section>
               ) : null;
             }

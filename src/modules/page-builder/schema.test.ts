@@ -715,6 +715,79 @@ describe("Branch Page Builder schema", () => {
     ]);
   });
 
+  it("keeps block appearance settings and rejects values outside the presets", () => {
+    const blocks = [
+      {
+        id,
+        type: "heading",
+        text: "Koleksi",
+        level: "h2",
+        fontSize: 40,
+        fontUnit: "px",
+        lineHeight: 1.2,
+      },
+      {
+        id: "4f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "product_cta",
+        assignmentId: id,
+        buttonStyle: "soft",
+        showDescription: false,
+        textAlign: "left",
+      },
+      {
+        id: "5f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "link",
+        linkId: id,
+        buttonStyle: "card",
+        textAlign: "center",
+      },
+      {
+        id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "image",
+        path: "",
+        alt: "",
+        caption: "Koleksi musim ini",
+        aspectRatio: "16:9",
+        corner: "square",
+      },
+      {
+        id: "7f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        type: "section",
+        sectionKey: "gallery",
+        appearance: {
+          galleryLayout: "grid",
+          galleryInitialCount: 4,
+          galleryAutoplay: false,
+        },
+      },
+    ];
+    const parsed = pageBuilderBlocksSchema.parse(blocks);
+    expect(parsed[0]).toMatchObject({ fontSize: 40, lineHeight: 1.2 });
+    expect(parsed[1]).toMatchObject({
+      buttonStyle: "soft",
+      showDescription: false,
+      textAlign: "left",
+    });
+    expect(parsed[2]).toMatchObject({ buttonStyle: "card" });
+    expect(parsed[3]).toMatchObject({
+      caption: "Koleksi musim ini",
+      aspectRatio: "16:9",
+      corner: "square",
+    });
+    expect(parsed[4]).toMatchObject({
+      appearance: { galleryLayout: "grid", galleryInitialCount: 4 },
+    });
+
+    for (const invalid of [
+      { ...blocks[1], buttonStyle: "neon" },
+      { ...blocks[3], aspectRatio: "3:1" },
+      { ...blocks[4], appearance: { galleryInitialCount: 40 } },
+      { ...blocks[4], appearance: { logoSize: "xl" } },
+    ]) {
+      expect(pageBuilderBlocksSchema.safeParse([invalid]).success).toBe(false);
+    }
+  });
+
   it("keeps legacy spacer sizes and accepts a precise divider spacing", () => {
     const legacy = pageBuilderBlocksSchema.safeParse([
       { id, type: "spacer", size: "lg", width: "full", isVisible: true },

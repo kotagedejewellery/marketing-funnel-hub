@@ -4,6 +4,7 @@ import {
   startTransition,
   useActionState,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -64,6 +65,15 @@ type PageDataAction = PageDataSelection & {
 };
 
 type PageDataContext = { actions: PageDataAction[] };
+type BlockEditors = {
+  products?: Record<string, ReactNode>;
+  links?: Record<string, ReactNode>;
+  profile?: ReactNode;
+  logo?: ReactNode;
+  campaign?: ReactNode;
+};
+type InspectorTabId = "content" | "style" | "delivery";
+type SectionAppearance = NonNullable<SectionBlock["appearance"]>;
 type BuilderHistory = {
   past: PageBuilderBlock[][];
   future: PageBuilderBlock[][];
@@ -77,14 +87,35 @@ type TypographyValues = Partial<
   >
 >;
 
-const pageDataToolGroups: { label: string; tools: PageDataToolKey[] }[] = [
-  { label: "Identitas", tools: ["identity"] },
-  { label: "Promosi & galeri", tools: ["campaigns", "gallery"] },
-  { label: "Konversi", tools: ["cta", "formResponses"] },
-  { label: "Kepercayaan & informasi", tools: ["reviews", "faq"] },
-  { label: "Distribusi", tools: ["links"] },
-  { label: "Teknis", tools: ["tracking"] },
+// Page data in the order it usually appears on a Link Bio page.
+const pageDataRows: { tool: PageDataToolKey; label: string }[] = [
+  { tool: "identity", label: "Profil & logo" },
+  { tool: "campaigns", label: "Konten unggulan" },
+  { tool: "gallery", label: "Galeri produk" },
+  { tool: "cta", label: "CTA WhatsApp" },
+  { tool: "links", label: "Tautan & sosial" },
+  { tool: "faq", label: "FAQ" },
+  { tool: "reviews", label: "Ulasan Google" },
 ];
+
+const pageDataBlockUse: Record<
+  Exclude<PageDataToolKey, "formResponses" | "tracking">,
+  (block: PageBuilderBlock) => boolean
+> = {
+  identity: (block) =>
+    block.type === "section" &&
+    (block.sectionKey === "profile_logo" ||
+      block.sectionKey === "brand_header"),
+  campaigns: (block) =>
+    block.type === "section" && block.sectionKey === "campaign_banner",
+  gallery: (block) =>
+    block.type === "section" && block.sectionKey === "gallery",
+  cta: (block) => block.type === "product_cta" || block.type === "form",
+  links: (block) => block.type === "link",
+  faq: (block) => block.type === "section" && block.sectionKey === "faq",
+  reviews: (block) =>
+    block.type === "section" && block.sectionKey === "google_reviews",
+};
 
 const pageDataToolSummaryIds: Partial<Record<PageDataToolKey, string>> = {
   identity: "profile",
@@ -128,6 +159,7 @@ export function BranchPageBuilder({
   initialConfigurationOpen = false,
   catalog,
   dataTools,
+  blockEditors = {},
   preview,
   context,
   contextActions,
@@ -149,6 +181,8 @@ export function BranchPageBuilder({
   initialConfigurationOpen?: boolean;
   catalog: Catalog;
   dataTools: Record<PageDataToolKey, ReactNode>;
+  /** Data forms shown in place in a block's Isi tab. */
+  blockEditors?: BlockEditors;
   preview: ReactNode;
 }) {
   const router = useRouter();
@@ -173,6 +207,13 @@ export function BranchPageBuilder({
   const [selectedId, setSelectedId] = useState<string | null>(
     selectedInitialBlockId,
   );
+  const [inspectorTab, setInspectorTab] = useState<{
+    blockId: string | null;
+    tab: InspectorTabId;
+  }>({
+    blockId: selectedInitialBlockId,
+    tab: initialConfigurationOpen ? "delivery" : "content",
+  });
   const [message, setMessage] = useState("");
   const [pendingKind, setPendingKind] = useState<
     "autosave" | "old-draft" | null
@@ -209,6 +250,17 @@ export function BranchPageBuilder({
   const selected = blocks.find((block) => block.id === selectedId) ?? null;
   const selectedDataContext = selected
     ? sourceDataContext(selected, catalog)
+    : null;
+  const inspectorTabs = selected ? blockInspectorTabs(selected) : [];
+  const requestedInspectorTab =
+    inspectorTab.blockId === selectedId ? inspectorTab.tab : "content";
+  const activeInspectorTab = inspectorTabs.some(
+    (tab) => tab.id === requestedInspectorTab,
+  )
+    ? requestedInspectorTab
+    : (inspectorTabs[0]?.id ?? "content");
+  const inlineEditor = selected
+    ? inlineBlockEditor(selected, blockEditors)
     : null;
   const pending = pendingKind !== null;
   const hasUnsavedChanges =
@@ -965,6 +1017,10 @@ export function BranchPageBuilder({
                     validationIssue?.path.includes("googleSheets")
                   ) {
                     repairFormIdRef.current = issueBlock.id;
+                    setInspectorTab({
+                      blockId: issueBlock.id,
+                      tab: "delivery",
+                    });
                     setRepairRequest((current) => current + 1);
                   } else {
                     inspectorHeadingRef.current?.scrollIntoView?.({
@@ -1271,7 +1327,7 @@ export function BranchPageBuilder({
                 Sedang mengatur: {label(selected, catalog)}
               </p>
               <fieldset className="space-y-3 border-b border-border pb-4">
-                <legend className="font-semibold">Tampilan blok</legend>
+                <legend className="font-semibold">Visibilitas blok</legend>
                 <label className="flex min-h-11 items-center gap-2">
                   <input
                     type="checkbox"
@@ -1304,234 +1360,380 @@ export function BranchPageBuilder({
                   </label>
                 )}
               </fieldset>
-              {(selected.type === "rich_text" ||
-                selected.type === "heading") && (
-                <fieldset className="space-y-2">
-                  <legend className="font-semibold">Gaya teks</legend>
-                  <div className="flex gap-2">
-                    <ToggleButton
-                      pressed={selected.type === "heading"}
-                      onClick={() =>
-                        selected.type === "rich_text" &&
-                        replaceSelected({
-                          id: selected.id,
-                          type: "heading",
-                          text: selected.text.trim() || "Judul bagian",
-                          level: "h2",
-                          isBold: true,
-                          isItalic: selected.isItalic ?? false,
-                          textAlign: selected.textAlign ?? "left",
-                          width: selected.width,
-                          isVisible: selected.isVisible,
-                        })
-                      }
-                    >
-                      Judul
-                    </ToggleButton>
-                    <ToggleButton
-                      pressed={selected.type === "rich_text"}
-                      onClick={() =>
-                        selected.type === "heading" &&
-                        replaceSelected({
-                          id: selected.id,
-                          type: "rich_text",
-                          text: selected.text,
-                          isItalic: selected.isItalic,
-                          textAlign: selected.textAlign,
-                          width: selected.width,
-                          isVisible: selected.isVisible,
-                        })
-                      }
-                    >
-                      Paragraf
-                    </ToggleButton>
-                  </div>
-                </fieldset>
-              )}
-              {selected.type === "rich_text" && (
-                <>
-                  <Editor
-                    label="Teks"
-                    value={selected.text}
-                    onChange={(text) => update({ text }, "rich-text")}
-                    onBlur={endHistoryGroup}
-                  />
-                  <TypographyEditor
-                    key={selected.id}
-                    typography={selected}
-                    showFontSize
-                    onChange={(patch) => update(patch, "rich-text-style")}
-                  />
-                </>
-              )}
-              {selected.type === "heading" && (
-                <>
-                  <Editor
-                    label="Judul"
-                    value={selected.text}
-                    onChange={(text) => update({ text }, "heading")}
-                    onBlur={endHistoryGroup}
-                  />
-                  <TypographyEditor
-                    key={selected.id}
-                    typography={selected}
-                    onChange={(patch) =>
-                      update(
-                        {
-                          isBold: patch.isBold,
-                          isItalic: patch.isItalic,
-                          textAlign: patch.textAlign,
-                        },
-                        "heading-style",
-                      )
-                    }
-                  />
-                </>
-              )}
-              {selected.type === "section" &&
-                sectionSupportsPublicTitle(selected.sectionKey) && (
-                  <SectionTitleEditor
-                    key={selected.id}
-                    block={selected}
-                    sourceTitle={
-                      catalog.sections.find(
-                        (section) => section.sectionKey === selected.sectionKey,
-                      )?.publicTitle ?? null
-                    }
-                    label={
-                      catalog.sections.find(
-                        (section) => section.sectionKey === selected.sectionKey,
-                      )?.label ?? label(selected, catalog)
-                    }
-                    onChange={(title) => update({ title }, "section-title")}
-                  />
-                )}
-              {selected.type === "html" && (
-                <>
-                  <label className="block">
-                    Kode HTML lama
-                    <textarea
-                      readOnly
-                      value={selected.html}
-                      className="mt-1 min-h-20 w-full rounded-lg border border-border bg-secondary px-3 py-2 text-muted-foreground"
-                    />
-                  </label>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    Blok lama ini dipertahankan agar konten yang sudah terbit
-                    tidak berubah dan tidak dapat diedit. Blok baru menggunakan
-                    Teks atau Judul. Script, iframe, dan kode yang tidak
-                    didukung tidak akan ditampilkan.
-                  </p>
-                </>
-              )}
-              {selected.type === "image" && (
-                <>
-                  <ImageBlockEditor
-                    branchId={branchId}
-                    path={selected.path}
-                    onUploaded={(path) => update({ path }, "image-upload")}
-                  />
-                  <Editor
-                    label="Teks alternatif"
-                    value={selected.alt}
-                    onChange={(alt) => update({ alt }, "image-alt")}
-                    onBlur={endHistoryGroup}
-                  />
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    Unggah gambar sebelum menerbitkan halaman. Teks alternatif
-                    diperlukan agar gambar tetap dapat dipahami pembaca layar.
-                  </p>
-                </>
-              )}
-              {selected.type === "spacer" && (
-                <SpacerEditor
-                  spacer={selected}
-                  onChange={(patch) => update(patch)}
+              {inspectorTabs.length > 1 && (
+                <InspectorTabBar
+                  blockId={selected.id}
+                  tabs={inspectorTabs}
+                  active={activeInspectorTab}
+                  onSelect={(tab) =>
+                    setInspectorTab({ blockId: selected.id, tab })
+                  }
                 />
               )}
-              {selected.type === "form" && (
-                <>
-                  <FormEditor
-                    key={selected.id}
-                    form={selected}
-                    branchId={branchId}
-                    canManageFormMeta={canManageFormMeta}
-                    products={catalog.products}
-                    googleSheetsConfigured={googleSheetsConfigured}
-                    googleSheetsServiceAccountEmail={
-                      googleSheetsServiceAccountEmail
-                    }
-                    initialConfigurationOpen={initialConfigurationOpen}
-                    onChange={(form, historyGroup) =>
-                      update(form, historyGroup)
-                    }
-                    onEditEnd={endHistoryGroup}
-                    onManageCta={openCtaSourceData}
-                  />
-                  <Link
-                    href={`/admin/form-responses?branchId=${branchId}&formId=${selected.id}`}
-                    className="inline-flex min-h-11 items-center justify-center rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-                  >
-                    Lihat respons form ini
-                  </Link>
-                </>
-              )}
-              {selected.type === "section" &&
-                sourceReferenceIssue(selected, catalog) && (
-                  <div className="border-t border-border pt-5">
-                    <p className="text-sm leading-6 text-destructive">
-                      {sourceReferenceIssue(selected, catalog)}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={activatingSection !== null}
-                      aria-busy={
-                        activatingSection === selected.sectionKey || undefined
-                      }
-                      onClick={() =>
-                        activateSection(selected.sectionKey, false)
-                      }
-                      className="mt-3 min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-                    >
-                      {activatingSection === selected.sectionKey
-                        ? "Mengaktifkan..."
-                        : "Aktifkan section"}
-                    </button>
-                  </div>
-                )}
-              {selectedDataContext &&
-                selectedDataContext.actions.length > 0 && (
-                  <div className="border-t border-border pt-5">
-                    <p className="font-semibold">Data untuk blok ini</p>
-                    {selected.type !== "section" &&
+              <div
+                role={inspectorTabs.length > 1 ? "tabpanel" : undefined}
+                id={`inspector-panel-${selected.id}`}
+                aria-labelledby={
+                  inspectorTabs.length > 1
+                    ? `inspector-tab-${selected.id}-${activeInspectorTab}`
+                    : undefined
+                }
+                className="space-y-4"
+              >
+                {activeInspectorTab === "content" && (
+                  <>
+                    {selected.type === "section" &&
                       sourceReferenceIssue(selected, catalog) && (
-                        <p
-                          role="alert"
-                          className="mt-2 text-sm leading-6 text-destructive"
-                        >
-                          {sourceReferenceIssue(selected, catalog)}
+                        <div className="border-t border-border pt-5">
+                          <p className="text-sm leading-6 text-destructive">
+                            {sourceReferenceIssue(selected, catalog)}
+                          </p>
+                          <button
+                            type="button"
+                            disabled={activatingSection !== null}
+                            aria-busy={
+                              activatingSection === selected.sectionKey ||
+                              undefined
+                            }
+                            onClick={() =>
+                              activateSection(selected.sectionKey, false)
+                            }
+                            className="mt-3 min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                          >
+                            {activatingSection === selected.sectionKey
+                              ? "Mengaktifkan..."
+                              : "Aktifkan section"}
+                          </button>
+                        </div>
+                      )}
+                    {(selected.type === "rich_text" ||
+                      selected.type === "heading") && (
+                      <fieldset className="space-y-2">
+                        <legend className="font-semibold">Gaya teks</legend>
+                        <div className="flex gap-2">
+                          <ToggleButton
+                            pressed={selected.type === "heading"}
+                            onClick={() =>
+                              selected.type === "rich_text" &&
+                              replaceSelected({
+                                id: selected.id,
+                                type: "heading",
+                                text: selected.text.trim() || "Judul bagian",
+                                level: "h2",
+                                isBold: true,
+                                isItalic: selected.isItalic ?? false,
+                                textAlign: selected.textAlign ?? "left",
+                                width: selected.width,
+                                isVisible: selected.isVisible,
+                              })
+                            }
+                          >
+                            Judul
+                          </ToggleButton>
+                          <ToggleButton
+                            pressed={selected.type === "rich_text"}
+                            onClick={() =>
+                              selected.type === "heading" &&
+                              replaceSelected({
+                                id: selected.id,
+                                type: "rich_text",
+                                text: selected.text,
+                                isItalic: selected.isItalic,
+                                textAlign: selected.textAlign,
+                                width: selected.width,
+                                isVisible: selected.isVisible,
+                              })
+                            }
+                          >
+                            Paragraf
+                          </ToggleButton>
+                        </div>
+                      </fieldset>
+                    )}
+                    {selected.type === "rich_text" && (
+                      <>
+                        <Editor
+                          label="Teks"
+                          value={selected.text}
+                          onChange={(text) => update({ text }, "rich-text")}
+                          onBlur={endHistoryGroup}
+                        />
+                      </>
+                    )}
+                    {selected.type === "heading" && (
+                      <>
+                        <Editor
+                          label="Judul"
+                          value={selected.text}
+                          onChange={(text) => update({ text }, "heading")}
+                          onBlur={endHistoryGroup}
+                        />
+                      </>
+                    )}
+                    {selected.type === "html" && (
+                      <>
+                        <label className="block">
+                          Kode HTML lama
+                          <textarea
+                            readOnly
+                            value={selected.html}
+                            className="mt-1 min-h-20 w-full rounded-lg border border-border bg-secondary px-3 py-2 text-muted-foreground"
+                          />
+                        </label>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Blok lama ini dipertahankan agar konten yang sudah
+                          terbit tidak berubah dan tidak dapat diedit. Blok baru
+                          menggunakan Teks atau Judul. Script, iframe, dan kode
+                          yang tidak didukung tidak akan ditampilkan.
+                        </p>
+                      </>
+                    )}
+                    {selected.type === "image" && (
+                      <>
+                        <ImageBlockEditor
+                          branchId={branchId}
+                          path={selected.path}
+                          onUploaded={(path) =>
+                            update({ path }, "image-upload")
+                          }
+                        />
+                        <Editor
+                          label="Teks alternatif"
+                          value={selected.alt}
+                          onChange={(alt) => update({ alt }, "image-alt")}
+                          onBlur={endHistoryGroup}
+                        />
+                        <Editor
+                          label="Keterangan gambar"
+                          value={selected.caption ?? ""}
+                          onChange={(caption) =>
+                            update(
+                              { caption: caption || undefined },
+                              "image-caption",
+                            )
+                          }
+                          onBlur={endHistoryGroup}
+                        />
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Teks alternatif diperlukan agar gambar dapat dipahami
+                          pembaca layar. Keterangan tampil di bawah gambar dan
+                          boleh dikosongkan.
+                        </p>
+                      </>
+                    )}
+                    {selected.type === "section" &&
+                      sectionSupportsPublicTitle(selected.sectionKey) && (
+                        <SectionTitleEditor
+                          key={selected.id}
+                          part="content"
+                          block={selected}
+                          sourceTitle={
+                            catalog.sections.find(
+                              (section) =>
+                                section.sectionKey === selected.sectionKey,
+                            )?.publicTitle ?? null
+                          }
+                          label={
+                            catalog.sections.find(
+                              (section) =>
+                                section.sectionKey === selected.sectionKey,
+                            )?.label ?? label(selected, catalog)
+                          }
+                          onChange={(title) =>
+                            update({ title }, "section-title")
+                          }
+                        />
+                      )}
+                    {selected.type === "section" &&
+                      selected.sectionKey === "footer" && (
+                        <p className="text-sm leading-6 text-muted-foreground">
+                          Footer menampilkan nama halaman dan tautan privasi
+                          dari Standar &amp; Template KGJ.
                         </p>
                       )}
-                    <div className="mt-3 grid gap-2">
-                      {selectedDataContext.actions.map((action) => (
-                        <button
-                          key={`${action.tool}-${action.label}`}
-                          type="button"
-                          onClick={(event) => openSourceData(event, action)}
-                          className="min-h-11 rounded-lg border border-border px-4 py-2 text-left text-sm font-bold transition-colors hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-                        >
-                          Atur {action.label}
-                          <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">
-                            {catalog.sourceSummary.find(
-                              (item) =>
-                                item.id === pageDataToolSummaryIds[action.tool],
-                            )?.detail ?? "Siap dikelola untuk cabang ini."}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                    {inlineEditor && (
+                      <InlineDataEditor
+                        title={inlineEditor.title}
+                        description={inlineEditor.description}
+                      >
+                        {inlineEditor.node}
+                      </InlineDataEditor>
+                    )}
+                    {selectedDataContext &&
+                      selectedDataContext.actions.length > 0 &&
+                      !inlineEditor && (
+                        <div className="border-t border-border pt-5">
+                          <p className="font-semibold">Data untuk blok ini</p>
+                          {selected.type !== "section" &&
+                            sourceReferenceIssue(selected, catalog) && (
+                              <p
+                                role="alert"
+                                className="mt-2 text-sm leading-6 text-destructive"
+                              >
+                                {sourceReferenceIssue(selected, catalog)}
+                              </p>
+                            )}
+                          <div className="mt-3 grid gap-2">
+                            {selectedDataContext.actions.map((action) => (
+                              <button
+                                key={`${action.tool}-${action.label}`}
+                                type="button"
+                                onClick={(event) =>
+                                  openSourceData(event, action)
+                                }
+                                className="min-h-11 rounded-lg border border-border px-4 py-2 text-left text-sm font-bold transition-colors hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                              >
+                                Atur {action.label}
+                                <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">
+                                  {catalog.sourceSummary.find(
+                                    (item) =>
+                                      item.id ===
+                                      pageDataToolSummaryIds[action.tool],
+                                  )?.detail ??
+                                    "Siap dikelola untuk cabang ini."}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </>
                 )}
+                {activeInspectorTab === "style" && (
+                  <>
+                    {selected.type === "rich_text" && (
+                      <TypographyEditor
+                        key={selected.id}
+                        typography={selected}
+                        showFontSize
+                        onChange={(patch) => update(patch, "rich-text-style")}
+                      />
+                    )}
+                    {selected.type === "heading" && (
+                      <TypographyEditor
+                        key={selected.id}
+                        typography={selected}
+                        showFontSize
+                        onChange={(patch) => update(patch, "heading-style")}
+                      />
+                    )}
+                    {selected.type === "image" && (
+                      <ImageAppearanceEditor
+                        image={selected}
+                        onChange={(patch) => update(patch, "image-style")}
+                      />
+                    )}
+                    {selected.type === "spacer" && (
+                      <SpacerEditor
+                        spacer={selected}
+                        onChange={(patch) => update(patch)}
+                      />
+                    )}
+                    {selected.type === "product_cta" && (
+                      <ButtonAppearanceEditor
+                        styleOptions={[
+                          ["primary", "Hitam"],
+                          ["soft", "Lembut"],
+                          ["outline", "Garis"],
+                        ]}
+                        buttonStyle={selected.buttonStyle ?? "primary"}
+                        textAlign={selected.textAlign ?? "center"}
+                        showDescription={selected.showDescription ?? true}
+                        onChange={(patch) => update(patch, "cta-style")}
+                      />
+                    )}
+                    {selected.type === "link" && (
+                      <ButtonAppearanceEditor
+                        styleOptions={[
+                          ["auto", "Ikuti tautan"],
+                          ["primary", "Hitam"],
+                          ["soft", "Lembut"],
+                          ["outline", "Garis"],
+                          ["card", "Kartu"],
+                        ]}
+                        buttonStyle={selected.buttonStyle ?? "auto"}
+                        textAlign={selected.textAlign ?? "left"}
+                        onChange={({ buttonStyle, ...patch }) =>
+                          update(
+                            buttonStyle === undefined
+                              ? patch
+                              : {
+                                  ...patch,
+                                  buttonStyle:
+                                    buttonStyle === "auto"
+                                      ? undefined
+                                      : (buttonStyle as Exclude<
+                                          typeof selected.buttonStyle,
+                                          undefined
+                                        >),
+                                },
+                            "link-style",
+                          )
+                        }
+                      />
+                    )}
+                    {selected.type === "section" &&
+                      sectionSupportsPublicTitle(selected.sectionKey) && (
+                        <SectionTitleEditor
+                          key={`${selected.id}-style`}
+                          part="style"
+                          block={selected}
+                          sourceTitle={null}
+                          label={label(selected, catalog)}
+                          onChange={(title) =>
+                            update({ title }, "section-title")
+                          }
+                        />
+                      )}
+                    {selected.type === "section" && (
+                      <SectionAppearanceEditor
+                        sectionKey={selected.sectionKey}
+                        appearance={selected.appearance ?? {}}
+                        onChange={(patch) =>
+                          update(
+                            {
+                              appearance: withoutUndefined({
+                                ...selected.appearance,
+                                ...patch,
+                              }),
+                            },
+                            "section-appearance",
+                          )
+                        }
+                      />
+                    )}
+                  </>
+                )}
+                {selected.type === "form" && (
+                  <>
+                    <FormEditor
+                      key={selected.id}
+                      group={activeInspectorTab}
+                      form={selected}
+                      branchId={branchId}
+                      canManageFormMeta={canManageFormMeta}
+                      products={catalog.products}
+                      googleSheetsConfigured={googleSheetsConfigured}
+                      googleSheetsServiceAccountEmail={
+                        googleSheetsServiceAccountEmail
+                      }
+                      initialConfigurationOpen={initialConfigurationOpen}
+                      onChange={(form, historyGroup) =>
+                        update(form, historyGroup)
+                      }
+                      onEditEnd={endHistoryGroup}
+                      onManageCta={openCtaSourceData}
+                    />
+                    <Link
+                      hidden={activeInspectorTab !== "content"}
+                      href={`/admin/form-responses?branchId=${branchId}&formId=${selected.id}`}
+                      className="inline-flex min-h-11 items-center justify-center rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                      Lihat respons form ini
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
           ) : (
             <p className="mt-4 text-sm leading-6 text-muted-foreground">
@@ -1544,6 +1746,21 @@ export function BranchPageBuilder({
       {sourceDataOpen && (
         <SourceDataDrawer
           summary={catalog.sourceSummary}
+          usedTools={
+            new Set(
+              pageDataRows
+                .filter(({ tool }) =>
+                  blocks.some(
+                    (block) =>
+                      block.isVisible &&
+                      pageDataBlockUse[tool as keyof typeof pageDataBlockUse](
+                        block,
+                      ),
+                  ),
+                )
+                .map(({ tool }) => tool),
+            )
+          }
           activeSelection={activeDataSelection}
           tools={dataTools}
           onShowAll={() => setActiveDataSelection(null)}
@@ -1569,8 +1786,588 @@ export function BranchPageBuilder({
   );
 }
 
+function PageDataRow({
+  label: rowLabel,
+  detail,
+  usage,
+  onClick,
+}: {
+  label: string;
+  detail: string;
+  usage?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-14 w-full items-center gap-4 py-3 text-left text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{rowLabel}</span>{" "}
+        <span className="block text-muted-foreground">{detail}</span>
+      </span>{" "}
+      {usage && (
+        <span className="shrink-0 text-xs text-muted-foreground">{usage}</span>
+      )}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="size-4 shrink-0"
+      >
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </button>
+  );
+}
+
+const inspectorTabLabels: Record<InspectorTabId, string> = {
+  content: "Isi",
+  style: "Tampilan",
+  delivery: "Pengiriman & tracking",
+};
+
+function blockInspectorTabs(
+  block: PageBuilderBlock,
+): { id: InspectorTabId; label: string }[] {
+  const ids: InspectorTabId[] =
+    block.type === "html"
+      ? ["content"]
+      : block.type === "spacer"
+        ? ["style"]
+        : block.type === "form"
+          ? ["content", "style", "delivery"]
+          : ["content", "style"];
+  return ids.map((id) => ({ id, label: inspectorTabLabels[id] }));
+}
+
+function inlineBlockEditor(block: PageBuilderBlock, editors: BlockEditors) {
+  if (block.type === "product_cta") {
+    const node = editors.products?.[block.assignmentId];
+    return node
+      ? {
+          title: "Isi tombol WhatsApp",
+          description:
+            "Nama, deskripsi, label, dan pesan tombol ini. Simpan untuk langsung menayangkannya.",
+          node,
+        }
+      : null;
+  }
+  if (block.type === "link") {
+    const node = editors.links?.[block.linkId];
+    return node
+      ? {
+          title: "Isi tautan",
+          description:
+            "Label dan alamat tautan ini. Simpan untuk langsung menayangkannya.",
+          node,
+        }
+      : null;
+  }
+  if (block.type !== "section") return null;
+  const editor =
+    block.sectionKey === "profile_logo"
+      ? {
+          node: editors.logo,
+          title: "Logo",
+          description: "Unggah logo yang tampil di atas profil.",
+        }
+      : block.sectionKey === "brand_header"
+        ? {
+            node: editors.profile,
+            title: "Isi profil",
+            description:
+              "Nama, judul singkat, dan deskripsi cabang. Simpan untuk langsung menayangkannya.",
+          }
+        : block.sectionKey === "campaign_banner"
+          ? {
+              node: editors.campaign,
+              title: "Konten unggulan yang tayang",
+              description:
+                "Judul, deskripsi, tujuan, dan gambar konten unggulan yang sedang tayang.",
+            }
+          : null;
+  return editor?.node ? { ...editor, node: editor.node } : null;
+}
+
+function withoutUndefined<T extends Record<string, unknown>>(value: T) {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as T;
+}
+
+function InspectorTabBar({
+  blockId,
+  tabs,
+  active,
+  onSelect,
+}: {
+  blockId: string;
+  tabs: { id: InspectorTabId; label: string }[];
+  active: InspectorTabId;
+  onSelect: (tab: InspectorTabId) => void;
+}) {
+  const tabRefs = useRef(new Map<InspectorTabId, HTMLButtonElement>());
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const step =
+      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    onSelect(next.id);
+    tabRefs.current.get(next.id)?.focus();
+  }
+  return (
+    <div
+      role="tablist"
+      aria-label="Bagian pengaturan blok"
+      className="flex flex-wrap gap-1 rounded-full bg-secondary p-1"
+    >
+      {tabs.map((tab, index) => (
+        <button
+          key={tab.id}
+          ref={(element) => {
+            if (element) tabRefs.current.set(tab.id, element);
+            else tabRefs.current.delete(tab.id);
+          }}
+          type="button"
+          role="tab"
+          id={`inspector-tab-${blockId}-${tab.id}`}
+          aria-selected={active === tab.id}
+          aria-controls={`inspector-panel-${blockId}`}
+          tabIndex={active === tab.id ? 0 : -1}
+          onClick={() => onSelect(tab.id)}
+          onKeyDown={(event) => moveFocus(event, index)}
+          className={`min-h-10 flex-1 rounded-full px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            active === tab.id
+              ? "bg-card text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// A data form shown in place. Its own save refreshes the builder's data; the
+// canvas autosave, which raises the same saved event, does not.
+function InlineDataEditor({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  const savedHereRef = useRef(false);
+  useEffect(() => {
+    const refresh = () => {
+      if (!savedHereRef.current) return;
+      savedHereRef.current = false;
+      window.dispatchEvent(new Event("kgj:branch-source-saved"));
+    };
+    window.addEventListener("kgj:admin-saved", refresh);
+    return () => window.removeEventListener("kgj:admin-saved", refresh);
+  }, []);
+  const markSaving = () => {
+    savedHereRef.current = true;
+  };
+  return (
+    <section
+      aria-label={title}
+      className="space-y-3 border-t border-border pt-4"
+      onSubmitCapture={markSaving}
+      onChangeCapture={(event) => {
+        if (
+          event.target instanceof HTMLInputElement &&
+          event.target.type === "file"
+        )
+          markSaving();
+      }}
+    >
+      <div>
+        <h3 className="font-semibold">{title}</h3>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          {description}
+        </p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function ChoiceGroup<T extends string>({
+  label: groupLabel,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div>
+      <span className="text-sm font-semibold">{groupLabel}</span>
+      <div
+        role="group"
+        aria-label={groupLabel}
+        className={`mt-2 grid gap-2 ${options.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}
+      >
+        {options.map(([optionValue, optionLabel]) => (
+          <ToggleButton
+            key={optionValue}
+            pressed={value === optionValue}
+            onClick={() => onChange(optionValue)}
+          >
+            {optionLabel}
+          </ToggleButton>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CheckboxField({
+  label: fieldLabel,
+  checked,
+  disabled = false,
+  help,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  help?: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+          className="size-4"
+        />
+        {fieldLabel}
+      </label>
+      {help && (
+        <p className="text-xs leading-5 text-muted-foreground">{help}</p>
+      )}
+    </div>
+  );
+}
+
+const alignOptions = [
+  ["left", "Kiri"],
+  ["center", "Tengah"],
+  ["right", "Kanan"],
+] as const;
+
+const imageRatioOptions = [
+  ["original", "Asli"],
+  ["1:1", "1:1"],
+  ["4:5", "4:5"],
+  ["16:9", "16:9"],
+] as const;
+
+function ButtonAppearanceEditor({
+  styleOptions,
+  buttonStyle,
+  textAlign,
+  showDescription,
+  onChange,
+}: {
+  styleOptions: readonly (readonly [string, string])[];
+  buttonStyle: string;
+  textAlign: "left" | "center" | "right";
+  showDescription?: boolean;
+  onChange: (patch: {
+    buttonStyle?: string;
+    textAlign?: "left" | "center" | "right";
+    showDescription?: boolean;
+  }) => void;
+}) {
+  return (
+    <fieldset className="space-y-4">
+      <legend className="font-semibold">Tampilan tombol</legend>
+      <ChoiceGroup
+        label="Gaya tombol"
+        options={styleOptions}
+        value={buttonStyle}
+        onChange={(value) =>
+          onChange({ buttonStyle: value as typeof buttonStyle })
+        }
+      />
+      <ChoiceGroup
+        label="Perataan teks"
+        options={alignOptions}
+        value={textAlign}
+        onChange={(value) => onChange({ textAlign: value })}
+      />
+      {showDescription !== undefined && (
+        <CheckboxField
+          label="Tampilkan deskripsi"
+          checked={showDescription}
+          onChange={(checked) => onChange({ showDescription: checked })}
+        />
+      )}
+      <p className="text-xs leading-5 text-muted-foreground">
+        Gaya mengikuti warna KGJ agar teks tetap mudah dibaca. Tujuan dan
+        tracking tombol tidak berubah.
+      </p>
+    </fieldset>
+  );
+}
+
+function ImageAppearanceEditor({
+  image,
+  onChange,
+}: {
+  image: Extract<PageBuilderBlock, { type: "image" }>;
+  onChange: (
+    patch: Partial<Extract<PageBuilderBlock, { type: "image" }>>,
+  ) => void;
+}) {
+  return (
+    <fieldset className="space-y-4">
+      <legend className="font-semibold">Tampilan gambar</legend>
+      <ChoiceGroup
+        label="Rasio gambar"
+        options={imageRatioOptions}
+        value={image.aspectRatio ?? "original"}
+        onChange={(aspectRatio) => onChange({ aspectRatio })}
+      />
+      <ChoiceGroup
+        label="Sudut gambar"
+        options={[
+          ["rounded", "Membulat"],
+          ["square", "Kotak"],
+        ]}
+        value={image.corner ?? "rounded"}
+        onChange={(corner) => onChange({ corner })}
+      />
+    </fieldset>
+  );
+}
+
+function SectionAppearanceEditor({
+  sectionKey,
+  appearance,
+  onChange,
+}: {
+  sectionKey: SectionBlock["sectionKey"];
+  appearance: SectionAppearance;
+  onChange: (patch: Partial<SectionAppearance>) => void;
+}) {
+  const fieldId = useId();
+  const sizeOptions = [
+    ["sm", "Kecil"],
+    ["md", "Sedang"],
+    ["lg", "Besar"],
+  ] as const;
+  let fields: ReactNode = null;
+  if (sectionKey === "profile_logo")
+    fields = (
+      <>
+        <ChoiceGroup
+          label="Ukuran logo"
+          options={sizeOptions}
+          value={appearance.logoSize ?? "md"}
+          onChange={(logoSize) => onChange({ logoSize })}
+        />
+        <ChoiceGroup
+          label="Bentuk logo"
+          options={[
+            ["circle", "Bulat"],
+            ["rounded", "Sudut membulat"],
+          ]}
+          value={appearance.logoShape ?? "circle"}
+          onChange={(logoShape) => onChange({ logoShape })}
+        />
+      </>
+    );
+  if (sectionKey === "brand_header")
+    fields = (
+      <>
+        <ChoiceGroup
+          label="Ukuran nama"
+          options={sizeOptions}
+          value={appearance.nameSize ?? "md"}
+          onChange={(nameSize) => onChange({ nameSize })}
+        />
+        <ChoiceGroup
+          label="Perataan profil"
+          options={alignOptions}
+          value={appearance.textAlign ?? "center"}
+          onChange={(textAlign) => onChange({ textAlign })}
+        />
+      </>
+    );
+  if (sectionKey === "campaign_banner")
+    fields = (
+      <>
+        <ChoiceGroup
+          label="Rasio gambar"
+          options={imageRatioOptions}
+          value={appearance.imageRatio ?? "4:5"}
+          onChange={(imageRatio) => onChange({ imageRatio })}
+        />
+        <CheckboxField
+          label="Tampilkan judul"
+          checked={appearance.showTitle ?? true}
+          onChange={(showTitle) => onChange({ showTitle })}
+        />
+        <CheckboxField
+          label="Tampilkan deskripsi"
+          checked={appearance.showDescription ?? true}
+          onChange={(showDescription) => onChange({ showDescription })}
+        />
+      </>
+    );
+  if (sectionKey === "gallery") {
+    const asGrid = appearance.galleryLayout === "grid";
+    fields = (
+      <>
+        <ChoiceGroup
+          label="Tata letak galeri"
+          options={[
+            ["carousel", "Geser"],
+            ["grid", "Grid"],
+          ]}
+          value={appearance.galleryLayout ?? "carousel"}
+          onChange={(galleryLayout) => onChange({ galleryLayout })}
+        />
+        <div className="text-sm">
+          <label htmlFor={`${fieldId}-gallery-count`} className="block">
+            Foto yang langsung tampil
+          </label>
+          <select
+            id={`${fieldId}-gallery-count`}
+            aria-describedby={`${fieldId}-gallery-count-help`}
+            value={appearance.galleryInitialCount ?? 6}
+            onChange={(event) =>
+              onChange({ galleryInitialCount: Number(event.target.value) })
+            }
+            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
+          >
+            {Array.from({ length: 12 }, (_, index) => index + 1).map(
+              (count) => (
+                <option key={count} value={count}>
+                  {count}
+                </option>
+              ),
+            )}
+          </select>
+          <p
+            id={`${fieldId}-gallery-count-help`}
+            className="mt-1 text-xs leading-5 text-muted-foreground"
+          >
+            Foto lainnya muncul lewat Lihat semua koleksi.
+          </p>
+        </div>
+        <CheckboxField
+          label="Geser otomatis di HP"
+          checked={!asGrid && appearance.galleryAutoplay !== false}
+          disabled={asGrid}
+          help={
+            asGrid
+              ? "Grid tidak bergeser."
+              : "Berhenti sendiri saat disentuh atau saat gerakan dikurangi."
+          }
+          onChange={(galleryAutoplay) => onChange({ galleryAutoplay })}
+        />
+      </>
+    );
+  }
+  if (sectionKey === "google_reviews")
+    fields = (
+      <div className="text-sm">
+        <label htmlFor={`${fieldId}-review-limit`} className="block">
+          Jumlah ulasan yang tampil
+        </label>
+        <select
+          id={`${fieldId}-review-limit`}
+          value={appearance.reviewLimit ?? ""}
+          onChange={(event) =>
+            onChange({
+              reviewLimit: event.target.value
+                ? Number(event.target.value)
+                : undefined,
+            })
+          }
+          className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
+        >
+          <option value="">Semua ulasan pilihan</option>
+          {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => (
+            <option key={count} value={count}>
+              {count}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  if (sectionKey === "faq")
+    fields = (
+      <>
+        <ChoiceGroup
+          label="Gaya FAQ"
+          options={[
+            ["card", "Kartu"],
+            ["line", "Garis"],
+          ]}
+          value={appearance.faqStyle ?? "card"}
+          onChange={(faqStyle) => onChange({ faqStyle })}
+        />
+        <CheckboxField
+          label="Buka pertanyaan pertama"
+          checked={appearance.faqOpenFirst ?? false}
+          onChange={(faqOpenFirst) => onChange({ faqOpenFirst })}
+        />
+      </>
+    );
+  if (sectionKey === "footer")
+    fields = (
+      <>
+        <ChoiceGroup
+          label="Tata letak footer"
+          options={[
+            ["split", "Kiri-kanan"],
+            ["center", "Tengah"],
+          ]}
+          value={appearance.footerLayout ?? "split"}
+          onChange={(footerLayout) => onChange({ footerLayout })}
+        />
+        <CheckboxField
+          label="Tampilkan tautan privasi"
+          checked={appearance.showPrivacyLink ?? true}
+          onChange={(showPrivacyLink) => onChange({ showPrivacyLink })}
+        />
+      </>
+    );
+  if (!fields) return null;
+  return (
+    <fieldset className="space-y-4 border-t border-border pt-4 first:border-t-0 first:pt-0">
+      <legend className="font-semibold">Tampilan bagian</legend>
+      {fields}
+    </fieldset>
+  );
+}
+
 function SourceDataDrawer({
   summary,
+  usedTools,
   activeSelection,
   tools,
   onShowAll,
@@ -1580,6 +2377,7 @@ function SourceDataDrawer({
   onClose,
 }: {
   summary: Catalog["sourceSummary"];
+  usedTools: ReadonlySet<PageDataToolKey>;
   activeSelection: PageDataSelection | null;
   tools: Record<PageDataToolKey, ReactNode>;
   onShowAll: () => void;
@@ -1695,7 +2493,7 @@ function SourceDataDrawer({
               >
                 {activeTool
                   ? "Hanya pengaturan yang terkait dengan blok terpilih ditampilkan di sini."
-                  : "Pilih data yang ingin dikelola. Perubahan data yang digunakan halaman dapat langsung tampil di publik setelah disimpan."}
+                  : "Data cabang yang dipakai blok di halaman. Pilih salah satu untuk mengelolanya; perubahan langsung tampil setelah disimpan."}
               </p>
             </div>
             <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
@@ -1722,9 +2520,8 @@ function SourceDataDrawer({
             {activeTool ? (
               <>
                 <p className="rounded-xl bg-secondary px-4 py-3 text-sm leading-6 text-muted-foreground">
-                  Perubahan data di sini dapat langsung tampil di halaman publik
-                  setelah disimpan. Posisi dan pengaturan blok tersimpan sebagai
-                  draft; terbitkan perubahan saat siap.
+                  Perubahan data di sini langsung tampil di halaman publik
+                  setelah disimpan.
                 </p>
                 {pageDataToolSummaryIds[activeTool] && (
                   <p className="text-sm leading-6 text-muted-foreground">
@@ -1738,31 +2535,55 @@ function SourceDataDrawer({
               </>
             ) : (
               <>
-                <dl className="divide-y divide-border border-y border-border text-sm">
-                  {summary.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-4 py-3"
-                    >
-                      <dt className="font-semibold">{item.label}</dt>
-                      <dd className="text-right text-muted-foreground">
-                        {item.detail}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="space-y-6">
-                  {pageDataToolGroups.map((group) => (
-                    <section key={group.label} aria-label={group.label}>
-                      <h3 className="text-sm font-semibold">{group.label}</h3>
-                      <div className="mt-2 grid gap-2">
-                        {group.tools.map((tool) => (
-                          <div key={tool}>{tools[tool]}</div>
-                        ))}
-                      </div>
-                    </section>
-                  ))}
-                </div>
+                <ul className="divide-y divide-border border-y border-border">
+                  {pageDataRows.map(({ tool, label: rowLabel }) => {
+                    const item = summary.find(
+                      (entry) => entry.id === pageDataToolSummaryIds[tool],
+                    );
+                    return (
+                      <li key={tool}>
+                        <PageDataRow
+                          label={item?.label ?? rowLabel}
+                          detail={item?.detail ?? "Belum ada data"}
+                          usage={
+                            usedTools.has(tool)
+                              ? "Dipakai di halaman"
+                              : "Belum dipakai"
+                          }
+                          onClick={() => onSelect({ tool })}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+                <section aria-labelledby="branch-settings-title">
+                  <h3
+                    id="branch-settings-title"
+                    className="text-sm font-semibold"
+                  >
+                    Pengaturan cabang
+                  </h3>
+                  <ul className="mt-2 divide-y divide-border border-y border-border">
+                    <li>
+                      <PageDataRow
+                        label="Tracking Meta"
+                        detail="Pixel dan Conversions API cabang"
+                        onClick={() => onSelect({ tool: "tracking" })}
+                      />
+                    </li>
+                    <li className="flex items-center justify-between gap-4 py-3">
+                      <span className="text-sm">
+                        <span className="block font-semibold">
+                          Respons form
+                        </span>
+                        <span className="block text-muted-foreground">
+                          Jawaban yang masuk dari Form halaman ini
+                        </span>
+                      </span>
+                      {tools.formResponses}
+                    </li>
+                  </ul>
+                </section>
               </>
             )}
           </div>
@@ -1892,6 +2713,7 @@ function FormEditor({
   onChange,
   onEditEnd,
   onManageCta,
+  group = "content",
 }: {
   form: Extract<PageBuilderBlock, { type: "form" }>;
   branchId: string;
@@ -1903,6 +2725,8 @@ function FormEditor({
   onChange: (form: Partial<PageBuilderBlock>, historyGroup?: string) => void;
   onEditEnd: () => void;
   onManageCta: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** The inspector tab shown; the other groups stay mounted but hidden. */
+  group?: InspectorTabId;
 }) {
   const ctaProducts = products.filter((product) => product.assignment);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(
@@ -2285,1482 +3109,1511 @@ function FormEditor({
   }
   return (
     <div className="space-y-4">
-      <fieldset className="space-y-3 border-b border-border pb-4">
-        <legend className="font-semibold">Tampilan pengantar form</legend>
-        <div>
-          <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold">
-            <input
-              type="checkbox"
-              checked={showTitle}
-              aria-describedby="form-show-title-help"
-              onChange={(event) =>
-                onChange({ showTitle: event.target.checked }, "form-show-title")
-              }
-              className="mt-1 size-4"
-            />
-            Tampilkan judul form
-          </label>
-          <p
-            id="form-show-title-help"
-            className="mt-1 pl-7 text-xs leading-5 text-muted-foreground"
-          >
-            Judul tetap tersimpan untuk nama aksesibel form.
-          </p>
-        </div>
-        <div>
-          <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold">
-            <input
-              type="checkbox"
-              checked={showDescription}
-              aria-describedby="form-show-description-help"
-              onChange={(event) =>
-                onChange(
-                  { showDescription: event.target.checked },
-                  "form-show-description",
-                )
-              }
-              className="mt-1 size-4"
-            />
-            Tampilkan deskripsi
-          </label>
-          <p
-            id="form-show-description-help"
-            className="mt-1 pl-7 text-xs leading-5 text-muted-foreground"
-          >
-            Deskripsi tetap tersimpan dan dapat ditampilkan kembali kapan saja.
-          </p>
-        </div>
-      </fieldset>
-      <Editor
-        label="Judul form"
-        value={form.title}
-        onChange={(title) => onChange({ title }, "form-title")}
-        onBlur={onEditEnd}
-      />
-      <Editor
-        label="Deskripsi"
-        value={form.description}
-        onChange={(description) =>
-          onChange({ description }, "form-description")
-        }
-        onBlur={onEditEnd}
-      />
-      <Editor
-        label="Label tombol"
-        value={form.submitLabel}
-        onChange={(submitLabel) =>
-          onChange({ submitLabel }, "form-submit-label")
-        }
-        onBlur={onEditEnd}
-      />
-      <fieldset className="space-y-3 border-y border-border py-4">
-        <legend className="font-semibold">Tombol form</legend>
-        <div>
-          <span className="text-sm font-semibold">Posisi</span>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {(
-              [
-                ["left", "Kiri"],
-                ["center", "Tengah"],
-                ["right", "Kanan"],
-              ] as const
-            ).map(([value, label]) => (
-              <ToggleButton
-                key={value}
-                pressed={(form.submitButtonAlign ?? "left") === value}
-                onClick={() =>
-                  onChange(
-                    { submitButtonAlign: value },
-                    "form-submit-button-align",
-                  )
+      <div hidden={group !== "content"} className="space-y-4">
+        <Editor
+          label="Judul form"
+          value={form.title}
+          onChange={(title) => onChange({ title }, "form-title")}
+          onBlur={onEditEnd}
+        />
+        <Editor
+          label="Deskripsi"
+          value={form.description}
+          onChange={(description) =>
+            onChange({ description }, "form-description")
+          }
+          onBlur={onEditEnd}
+        />
+        <Editor
+          label="Label tombol"
+          value={form.submitLabel}
+          onChange={(submitLabel) =>
+            onChange({ submitLabel }, "form-submit-label")
+          }
+          onBlur={onEditEnd}
+        />
+        <Editor
+          label="Pemberitahuan privasi"
+          value={form.privacyNotice}
+          onChange={(privacyNotice) =>
+            onChange({ privacyNotice }, "form-privacy-notice")
+          }
+          onBlur={onEditEnd}
+        />
+        {ctaProducts.length ? (
+          <div>
+            <label className="block">
+              CTA WhatsApp tujuan
+              <select
+                value={hasSelectedCta ? form.assignmentId : ""}
+                onChange={(event) =>
+                  onChange({ assignmentId: event.target.value })
                 }
+                className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
               >
-                {label}
-              </ToggleButton>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span className="text-sm font-semibold">Lebar</span>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {(
-              [
-                ["auto", "Menyesuaikan isi"],
-                ["full", "Penuh"],
-              ] as const
-            ).map(([value, label]) => (
-              <ToggleButton
-                key={value}
-                pressed={(form.submitButtonWidth ?? "auto") === value}
-                onClick={() =>
-                  onChange(
-                    { submitButtonWidth: value },
-                    "form-submit-button-width",
-                  )
-                }
-              >
-                {label}
-              </ToggleButton>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span className="text-sm font-semibold">Gaya</span>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {(
-              [
-                ["primary", "Utama gelap"],
-                ["soft", "Lembut"],
-                ["outline", "Outline"],
-              ] as const
-            ).map(([value, label]) => (
-              <ToggleButton
-                key={value}
-                pressed={(form.submitButtonStyle ?? "primary") === value}
-                onClick={() =>
-                  onChange(
-                    { submitButtonStyle: value },
-                    "form-submit-button-style",
-                  )
-                }
-              >
-                {label}
-              </ToggleButton>
-            ))}
-          </div>
-        </div>
-      </fieldset>
-      <Editor
-        label="Pemberitahuan privasi"
-        value={form.privacyNotice}
-        onChange={(privacyNotice) =>
-          onChange({ privacyNotice }, "form-privacy-notice")
-        }
-        onBlur={onEditEnd}
-      />
-      <section
-        aria-label="Ringkasan konfigurasi Form"
-        className="space-y-3 border-y border-border py-4"
-      >
-        <div>
-          <h3 className="font-semibold">Konfigurasi Form</h3>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Kelola penyimpanan respons, identitas pengisi, tracking Meta, dan
-            pesan setelah Form dikirim dalam satu tempat.
-          </p>
-        </div>
-        <ul className="space-y-1 text-sm leading-6">
-          <li>
-            <span className="font-semibold">Data: </span>
-            {form.submissionDestination === "google_sheets"
-              ? googleSheetsDestinationReady
-                ? `Sistem KGJ + Google Sheets · ${googleSheets.sheetName}`
-                : "Sistem KGJ + Google Sheets belum lengkap"
-              : "Sistem KGJ (terenkripsi)"}
-          </li>
-          <li>
-            <span className="font-semibold">Identitas: </span>
-            {responseIdentity.nameField || responseIdentity.contactField
-              ? [
-                  nameFields.find(
-                    (field) => field.name === responseIdentity.nameField,
-                  )?.label,
-                  contactFields.find(
-                    (field) => field.name === responseIdentity.contactField,
-                  )?.label,
-                ]
-                  .filter(Boolean)
-                  .join(" + ")
-              : "Belum ditampilkan di daftar"}
-          </li>
-          <li>
-            <span className="font-semibold">Tracking: </span>
-            {form.metaEventName
-              ? `${form.metaEventName} setelah respons tersimpan`
-              : "Tidak mengirim event Meta"}
-          </li>
-          <li>
-            <span className="font-semibold">Setelah dikirim: </span>
-            Terima kasih lalu pilihan WhatsApp
-          </li>
-        </ul>
-        <FormDialog
-          title="Konfigurasi Form"
-          triggerLabel="Atur konfigurasi Form"
-          triggerId="builder-form-configuration-trigger"
-          closeOnSave={false}
-          initiallyOpen={initialConfigurationOpen}
-        >
-          <div className="space-y-6">
-            <p className="text-sm leading-6 text-muted-foreground">
-              Perubahan tersimpan otomatis dan langsung tayang. Form yang belum
-              lengkap tidak ditampilkan di halaman publik.
-            </p>
-            <fieldset className="space-y-3 border-y border-border py-4">
-              <legend className="font-semibold">
-                Identitas pada daftar respons
-              </legend>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Pilih field yang akan membantu Marketing mengenali pengisi. Nama
-                tampil penuh, kontak disamarkan di daftar, dan jawaban lengkap
-                tetap hanya ada di detail respons.
-              </p>
-              <label className="block">
-                Nama pengisi
-                <select
-                  value={responseIdentity.nameField ?? ""}
-                  onChange={(event) =>
-                    onChange(
-                      {
-                        responseIdentity: {
-                          ...responseIdentity,
-                          nameField: event.target.value || undefined,
-                        },
-                      },
-                      "form-response-identity-name",
-                    )
-                  }
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="">Tidak ditampilkan</option>
-                  {nameFields.map((field) => (
-                    <option key={field.id} value={field.name}>
-                      {field.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                Kontak pengisi
-                <select
-                  value={responseIdentity.contactField ?? ""}
-                  onChange={(event) =>
-                    onChange(
-                      {
-                        responseIdentity: {
-                          ...responseIdentity,
-                          contactField: event.target.value || undefined,
-                        },
-                      },
-                      "form-response-identity-contact",
-                    )
-                  }
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="">Tidak ditampilkan</option>
-                  {contactFields.map((field) => (
-                    <option
-                      key={field.id}
-                      value={field.name}
-                      disabled={field.name === responseIdentity.nameField}
-                    >
-                      {field.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </fieldset>
-            <fieldset className="space-y-3 border-y border-border py-4">
-              <legend className="font-semibold">Penyimpanan respons</legend>
-              <label className="block">
-                Tujuan data
-                <select
-                  disabled={checkingSheets}
-                  value={form.submissionDestination ?? "database"}
-                  onChange={(event) => {
-                    const submissionDestination = event.target.value as
-                      "database" | "google_sheets";
-                    onChange(
-                      submissionDestination === "google_sheets"
-                        ? {
-                            submissionDestination,
-                            googleSheets: {
-                              ...googleSheets,
-                              ...reconcileSheetColumns(
-                                form.fields,
-                                googleSheets.fieldMappings,
-                                googleSheets.retiredMappings,
-                              ),
-                            },
-                          }
-                        : { submissionDestination },
-                      "form-submission-destination",
-                    );
-                  }}
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="database">Sistem KGJ (terenkripsi)</option>
-                  <option value="google_sheets">
-                    Sistem KGJ + Google Sheets
+                {!hasSelectedCta && (
+                  <option value="" disabled>
+                    Pilih CTA WhatsApp tujuan
                   </option>
-                </select>
-              </label>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Respons selalu tersimpan terenkripsi di Sistem KGJ. Google
-                Sheets menerima salinan append-only setelahnya.
+                )}
+                {ctaProducts.map((product) => (
+                  <option key={product.id} value={product.assignment!.id}>
+                    {product.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {selectedCta && (
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                CTA saat ini: {selectedCta.name}. Ubah jika form ditujukan ke
+                CTA lain.
               </p>
-              {form.submissionDestination === "google_sheets" && (
-                <div className="space-y-4 border-t border-border pt-4">
-                  {googleSheetsServiceAccountEmail && (
-                    <div className="space-y-2">
-                      <p className="text-sm font-semibold">
-                        Akses Google Sheets
-                      </p>
-                      <p className="text-xs leading-5 text-muted-foreground">
-                        Bagikan Spreadsheet sebagai Editor kepada akun layanan
-                        KGJ.
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <code className="min-w-0 break-all text-sm">
-                          {googleSheetsServiceAccountEmail}
-                        </code>
-                        <button
-                          type="button"
-                          className="min-h-10 rounded-full border border-border px-4 text-sm font-bold"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(
-                                googleSheetsServiceAccountEmail,
-                              );
-                              setCopyEmailStatus("Email berhasil disalin.");
-                            } catch {
-                              setCopyEmailStatus(
-                                "Email belum dapat disalin. Salin alamat di atas secara manual.",
-                              );
-                            }
-                          }}
-                        >
-                          Salin email
-                        </button>
-                      </div>
-                      <p
-                        role="status"
-                        className="text-xs text-muted-foreground"
-                      >
-                        {copyEmailStatus}
-                      </p>
-                    </div>
-                  )}
-                  <p className="text-sm font-semibold">
-                    {googleSheetsConfigurationVerified
-                      ? "Kolom Form telah disiapkan"
-                      : googleSheets.automatic &&
-                          googleSheets.setupFingerprint ===
-                            googleSheetsFingerprint
-                        ? "Konfigurasi kolom tersimpan"
-                        : googleSheetsConfigured
-                          ? "Konfigurasi Google Sheets belum diverifikasi"
-                          : "Akun layanan belum tersedia"}
-                  </p>
-                  <p className="-mt-3 text-xs leading-5 text-muted-foreground">
-                    {googleSheetsConfigured
-                      ? "Jangan edit tab saat penyiapan atau ubah baris judul setelahnya. Respons tetap tersimpan di Sistem KGJ."
-                      : "Akun layanan belum dikonfigurasi. Minta admin teknis melengkapinya di Pengaturan Situs."}
-                  </p>
-                  <label className="block">
-                    ID Spreadsheet
-                    <input
-                      aria-label="ID Spreadsheet"
-                      disabled={checkingSheets}
-                      value={spreadsheetId}
-                      onChange={(event) => {
-                        setSheetOptions(null);
-                        setConnectionError(null);
-                        setVerifiedGoogleSheetsFingerprint(null);
-                        onChange(
-                          {
-                            googleSheets: {
-                              ...googleSheets,
-                              spreadsheetId: event.target.value.trim(),
-                              spreadsheetUrl: "",
-                            },
-                          },
-                          "form-google-sheets-id",
-                        );
-                      }}
-                      onBlur={onEditEnd}
-                      placeholder="Contoh: 1AbCdEf..."
-                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                    />
-                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                      Salin bagian URL yang berada setelah `/d/` pada Google
-                      Sheets.
-                    </span>
-                  </label>
+            )}
+          </div>
+        ) : (
+          <div className="border-y border-border py-4">
+            <p className="font-semibold">CTA WhatsApp tujuan belum tersedia.</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              Tambahkan CTA WhatsApp aktif untuk cabang ini sebelum form dapat
+              digunakan.
+            </p>
+            <button
+              type="button"
+              onClick={onManageCta}
+              className="mt-3 min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              Atur CTA WhatsApp
+            </button>
+          </div>
+        )}
+        <div className="space-y-3 border-t border-border pt-4">
+          <fieldset>
+            <legend className="font-semibold">Pertanyaan form</legend>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              Seret untuk mengurutkan. Pilih pertanyaan untuk mengubah isinya.
+            </p>
+            <ol
+              className="mt-3 space-y-2"
+              onDragOver={(event) => event.preventDefault()}
+            >
+              {form.fields.map((field, index) => (
+                <li
+                  key={field.id}
+                  data-form-field-index={index}
+                  draggable
+                  onDragStart={(event) =>
+                    event.dataTransfer.setData("text/plain", String(index))
+                  }
+                  onDragEnd={() => setDragOverFieldIndex(null)}
+                  onDragEnter={() => setDragOverFieldIndex(index)}
+                  onDrop={(event) => {
+                    const from = Number(
+                      event.dataTransfer.getData("text/plain"),
+                    );
+                    if (Number.isInteger(from)) moveField(from, index);
+                    setDragOverFieldIndex(null);
+                  }}
+                  className={`flex min-h-12 items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
+                    activeField.id === field.id
+                      ? "border-[var(--kgj-accent)] bg-secondary"
+                      : "border-border bg-background"
+                  } ${
+                    dragOverFieldIndex === index
+                      ? "border-dashed border-[var(--kgj-accent)]"
+                      : ""
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    data-form-field-drag-handle
+                    data-dragging={touchDragFieldId === field.id || undefined}
+                    className="touch-none cursor-grab text-[var(--kgj-accent)]"
+                    onPointerDown={(event) => {
+                      if (event.pointerType === "mouse") return;
+                      event.currentTarget.setPointerCapture?.(event.pointerId);
+                      touchDragFieldIdRef.current = field.id;
+                      setTouchDragFieldId(field.id);
+                    }}
+                    onPointerMove={(event) => {
+                      const draggedId = touchDragFieldIdRef.current;
+                      if (!draggedId) return;
+                      const target = document
+                        .elementFromPoint(event.clientX, event.clientY)
+                        ?.closest<HTMLElement>("[data-form-field-index]");
+                      const targetIndex = Number(
+                        target?.dataset.formFieldIndex,
+                      );
+                      const from = form.fields.findIndex(
+                        (item) => item.id === draggedId,
+                      );
+                      if (from >= 0 && Number.isInteger(targetIndex))
+                        moveField(from, targetIndex);
+                    }}
+                    onPointerUp={endTouchFieldDrag}
+                    onPointerCancel={endTouchFieldDrag}
+                    onLostPointerCapture={endTouchFieldDrag}
+                  >
+                    <DragHandleIcon />
+                  </span>
                   <button
                     type="button"
-                    onClick={checkGoogleSheetsConnection}
-                    disabled={checkingSheets || !googleSheetsConfigured}
-                    className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary disabled:opacity-50"
+                    onClick={() => setSelectedFieldId(field.id)}
+                    className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    {checkingSheets
-                      ? "Memeriksa koneksi..."
-                      : "Periksa koneksi & pilih tab"}
+                    <span className="block truncate font-semibold">
+                      {field.label}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {
+                        formFieldTypes.find(
+                          ([type]) => type === field.type,
+                        )?.[1]
+                      }
+                      {field.required ? " · Wajib" : " · Opsional"}
+                      {(field.type === "select" || field.type === "radio") &&
+                        ` · ${field.options.length} pilihan`}
+                      {fieldOptionIssue(field) && (
+                        <span className="ml-1 font-semibold text-destructive">
+                          · Perlu diperbaiki
+                        </span>
+                      )}
+                    </span>
                   </button>
-                  {connectionError && (
-                    <p role="alert" className="text-sm text-destructive">
-                      {connectionError}
-                    </p>
-                  )}
-                  {sheetOptions ? (
-                    <label className="block">
-                      Nama tab
-                      <select
-                        aria-label="Nama tab"
-                        disabled={checkingSheets}
-                        value={googleSheets.sheetName}
-                        onChange={(event) => {
-                          onChange(
-                            {
-                              googleSheets: {
-                                ...googleSheets,
-                                sheetName: event.target.value,
-                              },
-                            },
-                            "form-google-sheets-tab",
-                          );
-                        }}
-                        onBlur={onEditEnd}
-                        className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  <button
+                    type="button"
+                    disabled={index === 0}
+                    onClick={() => moveField(index, index - 1)}
+                    className="min-h-10 px-1 text-xs font-bold disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
+                    aria-label={`Naikkan ${field.label}`}
+                  >
+                    Naik
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === form.fields.length - 1}
+                    onClick={() => moveField(index, index + 1)}
+                    className="min-h-10 px-1 text-xs font-bold disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
+                    aria-label={`Turunkan ${field.label}`}
+                  >
+                    Turun
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </fieldset>
+          <fieldset className="rounded-xl border border-border p-4">
+            <legend className="px-1 font-semibold">Atur pertanyaan</legend>
+            <label className="block font-semibold">
+              Pertanyaan
+              <input
+                value={activeField.label}
+                onChange={(event) =>
+                  updateField(
+                    activeField.id,
+                    { label: event.target.value },
+                    `form-field-${activeField.id}-label`,
+                  )
+                }
+                onBlur={onEditEnd}
+                className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3 font-normal"
+              />
+            </label>
+            <label className="mt-3 block">
+              Jenis jawaban
+              <select
+                value={activeField.type}
+                onChange={(event) => {
+                  const type = event.target
+                    .value as PageBuilderFormField["type"];
+                  updateField(activeField.id, {
+                    type,
+                    options:
+                      (type === "select" || type === "radio") &&
+                      activeField.options.length < 2
+                        ? ["Pilihan 1", "Pilihan 2"]
+                        : activeField.options,
+                  });
+                }}
+                className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+              >
+                {formFieldTypes.map(([type, label]) => (
+                  <option key={type} value={type}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {usesOptions && (
+              <fieldset className="mt-4 border-t border-border pt-4">
+                <legend className="font-semibold">Pilihan jawaban</legend>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Tambahkan 2–20 pilihan berbeda. Seret atau gunakan Naik/Turun
+                  untuk mengurutkan.
+                </p>
+                <ol
+                  className="mt-3 space-y-2"
+                  onDragOver={(event) => event.preventDefault()}
+                >
+                  {activeField.options.map((option, index) => (
+                    <li
+                      key={`${activeField.id}-${index}`}
+                      draggable
+                      onDragStart={(event) =>
+                        event.dataTransfer.setData("text/plain", String(index))
+                      }
+                      onDragEnd={() => setDragOverOptionIndex(null)}
+                      onDragEnter={() => setDragOverOptionIndex(index)}
+                      onDrop={(event) => {
+                        const from = Number(
+                          event.dataTransfer.getData("text/plain"),
+                        );
+                        if (Number.isInteger(from) && from !== index) {
+                          updateField(activeField.id, {
+                            options: moveItem(activeField.options, from, index),
+                          });
+                        }
+                        setDragOverOptionIndex(null);
+                      }}
+                      className={`flex items-center gap-2 rounded-lg border p-2 ${
+                        dragOverOptionIndex === index
+                          ? "border-dashed border-[var(--kgj-accent)]"
+                          : "border-border"
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="cursor-grab text-[var(--kgj-accent)]"
                       >
-                        <option value="">Pilih tab Spreadsheet</option>
-                        {googleSheets.sheetName && !selectedSheet && (
-                          <option value={googleSheets.sheetName} disabled>
-                            Tab tersimpan tidak ditemukan:{" "}
-                            {googleSheets.sheetName}
-                          </option>
-                        )}
-                        {sheetOptions.map((sheet) => (
-                          <option key={sheet.title} value={sheet.title}>
-                            {sheet.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : (
-                    <label className="block">
-                      Nama tab
+                        <DragHandleIcon />
+                      </span>
                       <input
-                        aria-label="Nama tab"
-                        disabled={checkingSheets}
-                        value={googleSheets.sheetName}
+                        aria-label={`Pilihan ${index + 1}`}
+                        value={option}
                         onChange={(event) =>
-                          onChange(
+                          updateField(
+                            activeField.id,
                             {
-                              googleSheets: {
-                                ...googleSheets,
-                                sheetName: event.target.value,
-                              },
+                              options: activeField.options.map(
+                                (item, itemIndex) =>
+                                  itemIndex === index
+                                    ? event.target.value
+                                    : item,
+                              ),
                             },
-                            "form-google-sheets-tab",
+                            `form-field-${activeField.id}-options`,
                           )
                         }
                         onBlur={onEditEnd}
-                        maxLength={100}
+                        className="min-h-10 min-w-0 flex-1 rounded-lg border border-border bg-background px-3"
+                      />
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() =>
+                          updateField(activeField.id, {
+                            options: moveItem(
+                              activeField.options,
+                              index,
+                              index - 1,
+                            ),
+                          })
+                        }
+                        className="min-h-10 px-1 text-xs font-bold disabled:opacity-40"
+                        aria-label={`Naikkan pilihan ${index + 1}`}
+                      >
+                        Naik
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === activeField.options.length - 1}
+                        onClick={() =>
+                          updateField(activeField.id, {
+                            options: moveItem(
+                              activeField.options,
+                              index,
+                              index + 1,
+                            ),
+                          })
+                        }
+                        className="min-h-10 px-1 text-xs font-bold disabled:opacity-40"
+                        aria-label={`Turunkan pilihan ${index + 1}`}
+                      >
+                        Turun
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activeField.options.length <= 2}
+                        onClick={() =>
+                          updateField(activeField.id, {
+                            options: activeField.options.filter(
+                              (_, optionIndex) => optionIndex !== index,
+                            ),
+                          })
+                        }
+                        className="min-h-10 px-1 text-xs font-bold text-destructive disabled:opacity-40"
+                        aria-label={`Hapus pilihan ${index + 1}`}
+                      >
+                        Hapus
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <button
+                  type="button"
+                  disabled={activeField.options.length >= 20}
+                  onClick={() =>
+                    updateField(activeField.id, {
+                      options: [
+                        ...activeField.options,
+                        nextOptionLabel(activeField.options),
+                      ],
+                    })
+                  }
+                  className="mt-3 min-h-10 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary disabled:opacity-40"
+                >
+                  Tambah pilihan
+                </button>
+                {optionError && (
+                  <p
+                    role="alert"
+                    className="mt-2 text-xs leading-5 text-destructive"
+                  >
+                    {optionError}
+                  </p>
+                )}
+              </fieldset>
+            )}
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={activeField.required}
+                onChange={(event) =>
+                  updateField(activeField.id, {
+                    required: event.target.checked,
+                  })
+                }
+              />{" "}
+              Wajib diisi
+            </label>
+            <details className="mt-3 border-t border-border pt-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                Pengaturan tambahan
+              </summary>
+              <div className="mt-3 space-y-3">
+                <label className="block">
+                  Contoh jawaban (opsional)
+                  <input
+                    value={activeField.placeholder}
+                    onChange={(event) =>
+                      updateField(
+                        activeField.id,
+                        { placeholder: event.target.value },
+                        `form-field-${activeField.id}-placeholder`,
+                      )
+                    }
+                    onBlur={onEditEnd}
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  />
+                </label>
+                <label className="block">
+                  Teks bantuan (opsional)
+                  <input
+                    value={activeField.help}
+                    onChange={(event) =>
+                      updateField(
+                        activeField.id,
+                        { help: event.target.value },
+                        `form-field-${activeField.id}-help`,
+                      )
+                    }
+                    onBlur={onEditEnd}
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  />
+                </label>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  ID respons dibuat otomatis dan tidak berubah agar respons
+                  serta ekspor lama tetap terbaca.
+                </p>
+              </div>
+            </details>
+            {form.fields.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  updateFields((fields) =>
+                    fields.filter((field) => field.id !== activeField.id),
+                  );
+                  setSelectedFieldId(
+                    form.fields[
+                      activeFieldIndex === 0 ? 1 : activeFieldIndex - 1
+                    ]?.id ?? null,
+                  );
+                }}
+                className="mt-3 text-sm font-semibold text-destructive underline"
+              >
+                Hapus pertanyaan
+              </button>
+            )}
+          </fieldset>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["Nama lengkap", "text", true],
+              ["Nomor WhatsApp", "tel", true],
+              ["Email", "email", false],
+              ["Pertanyaan baru", "text", false],
+              ["Pilihan", "select", false],
+            ].map(([label, type, required]) => (
+              <button
+                key={String(label)}
+                type="button"
+                disabled={form.fields.length >= 20}
+                onClick={() =>
+                  addField(
+                    label as string,
+                    type as PageBuilderFormField["type"],
+                    required as boolean,
+                  )
+                }
+                className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary disabled:opacity-40"
+              >
+                + {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div hidden={group !== "style"} className="space-y-4">
+        <fieldset className="space-y-3 border-b border-border pb-4">
+          <legend className="font-semibold">Tampilan pengantar form</legend>
+          <div>
+            <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold">
+              <input
+                type="checkbox"
+                checked={showTitle}
+                aria-describedby="form-show-title-help"
+                onChange={(event) =>
+                  onChange(
+                    { showTitle: event.target.checked },
+                    "form-show-title",
+                  )
+                }
+                className="mt-1 size-4"
+              />
+              Tampilkan judul form
+            </label>
+            <p
+              id="form-show-title-help"
+              className="mt-1 pl-7 text-xs leading-5 text-muted-foreground"
+            >
+              Judul tetap tersimpan untuk nama aksesibel form.
+            </p>
+          </div>
+          <div>
+            <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold">
+              <input
+                type="checkbox"
+                checked={showDescription}
+                aria-describedby="form-show-description-help"
+                onChange={(event) =>
+                  onChange(
+                    { showDescription: event.target.checked },
+                    "form-show-description",
+                  )
+                }
+                className="mt-1 size-4"
+              />
+              Tampilkan deskripsi
+            </label>
+            <p
+              id="form-show-description-help"
+              className="mt-1 pl-7 text-xs leading-5 text-muted-foreground"
+            >
+              Deskripsi tetap tersimpan dan dapat ditampilkan kembali kapan
+              saja.
+            </p>
+          </div>
+        </fieldset>
+        <fieldset className="space-y-3 border-y border-border py-4">
+          <legend className="font-semibold">Tombol form</legend>
+          <div>
+            <span className="text-sm font-semibold">Posisi</span>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["left", "Kiri"],
+                  ["center", "Tengah"],
+                  ["right", "Kanan"],
+                ] as const
+              ).map(([value, label]) => (
+                <ToggleButton
+                  key={value}
+                  pressed={(form.submitButtonAlign ?? "left") === value}
+                  onClick={() =>
+                    onChange(
+                      { submitButtonAlign: value },
+                      "form-submit-button-align",
+                    )
+                  }
+                >
+                  {label}
+                </ToggleButton>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="text-sm font-semibold">Lebar</span>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {(
+                [
+                  ["auto", "Menyesuaikan isi"],
+                  ["full", "Penuh"],
+                ] as const
+              ).map(([value, label]) => (
+                <ToggleButton
+                  key={value}
+                  pressed={(form.submitButtonWidth ?? "auto") === value}
+                  onClick={() =>
+                    onChange(
+                      { submitButtonWidth: value },
+                      "form-submit-button-width",
+                    )
+                  }
+                >
+                  {label}
+                </ToggleButton>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="text-sm font-semibold">Gaya</span>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["primary", "Utama gelap"],
+                  ["soft", "Lembut"],
+                  ["outline", "Outline"],
+                ] as const
+              ).map(([value, label]) => (
+                <ToggleButton
+                  key={value}
+                  pressed={(form.submitButtonStyle ?? "primary") === value}
+                  onClick={() =>
+                    onChange(
+                      { submitButtonStyle: value },
+                      "form-submit-button-style",
+                    )
+                  }
+                >
+                  {label}
+                </ToggleButton>
+              ))}
+            </div>
+          </div>
+        </fieldset>
+      </div>
+      <div hidden={group !== "delivery"} className="space-y-4">
+        <section
+          aria-label="Ringkasan konfigurasi Form"
+          className="space-y-3 border-y border-border py-4"
+        >
+          <div>
+            <h3 className="font-semibold">Konfigurasi Form</h3>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              Kelola penyimpanan respons, identitas pengisi, tracking Meta, dan
+              pesan setelah Form dikirim dalam satu tempat.
+            </p>
+          </div>
+          <ul className="space-y-1 text-sm leading-6">
+            <li>
+              <span className="font-semibold">Data: </span>
+              {form.submissionDestination === "google_sheets"
+                ? googleSheetsDestinationReady
+                  ? `Sistem KGJ + Google Sheets · ${googleSheets.sheetName}`
+                  : "Sistem KGJ + Google Sheets belum lengkap"
+                : "Sistem KGJ (terenkripsi)"}
+            </li>
+            <li>
+              <span className="font-semibold">Identitas: </span>
+              {responseIdentity.nameField || responseIdentity.contactField
+                ? [
+                    nameFields.find(
+                      (field) => field.name === responseIdentity.nameField,
+                    )?.label,
+                    contactFields.find(
+                      (field) => field.name === responseIdentity.contactField,
+                    )?.label,
+                  ]
+                    .filter(Boolean)
+                    .join(" + ")
+                : "Belum ditampilkan di daftar"}
+            </li>
+            <li>
+              <span className="font-semibold">Tracking: </span>
+              {form.metaEventName
+                ? `${form.metaEventName} setelah respons tersimpan`
+                : "Tidak mengirim event Meta"}
+            </li>
+            <li>
+              <span className="font-semibold">Setelah dikirim: </span>
+              Terima kasih lalu pilihan WhatsApp
+            </li>
+          </ul>
+          <FormDialog
+            title="Konfigurasi Form"
+            triggerLabel="Atur konfigurasi Form"
+            triggerId="builder-form-configuration-trigger"
+            closeOnSave={false}
+            initiallyOpen={initialConfigurationOpen}
+          >
+            <div className="space-y-6">
+              <p className="text-sm leading-6 text-muted-foreground">
+                Perubahan tersimpan otomatis dan langsung tayang. Form yang
+                belum lengkap tidak ditampilkan di halaman publik.
+              </p>
+              <fieldset className="space-y-3 border-y border-border py-4">
+                <legend className="font-semibold">
+                  Identitas pada daftar respons
+                </legend>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Pilih field yang akan membantu Marketing mengenali pengisi.
+                  Nama tampil penuh, kontak disamarkan di daftar, dan jawaban
+                  lengkap tetap hanya ada di detail respons.
+                </p>
+                <label className="block">
+                  Nama pengisi
+                  <select
+                    value={responseIdentity.nameField ?? ""}
+                    onChange={(event) =>
+                      onChange(
+                        {
+                          responseIdentity: {
+                            ...responseIdentity,
+                            nameField: event.target.value || undefined,
+                          },
+                        },
+                        "form-response-identity-name",
+                      )
+                    }
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="">Tidak ditampilkan</option>
+                    {nameFields.map((field) => (
+                      <option key={field.id} value={field.name}>
+                        {field.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  Kontak pengisi
+                  <select
+                    value={responseIdentity.contactField ?? ""}
+                    onChange={(event) =>
+                      onChange(
+                        {
+                          responseIdentity: {
+                            ...responseIdentity,
+                            contactField: event.target.value || undefined,
+                          },
+                        },
+                        "form-response-identity-contact",
+                      )
+                    }
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="">Tidak ditampilkan</option>
+                    {contactFields.map((field) => (
+                      <option
+                        key={field.id}
+                        value={field.name}
+                        disabled={field.name === responseIdentity.nameField}
+                      >
+                        {field.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+              <fieldset className="space-y-3 border-y border-border py-4">
+                <legend className="font-semibold">Penyimpanan respons</legend>
+                <label className="block">
+                  Tujuan data
+                  <select
+                    disabled={checkingSheets}
+                    value={form.submissionDestination ?? "database"}
+                    onChange={(event) => {
+                      const submissionDestination = event.target.value as
+                        "database" | "google_sheets";
+                      onChange(
+                        submissionDestination === "google_sheets"
+                          ? {
+                              submissionDestination,
+                              googleSheets: {
+                                ...googleSheets,
+                                ...reconcileSheetColumns(
+                                  form.fields,
+                                  googleSheets.fieldMappings,
+                                  googleSheets.retiredMappings,
+                                ),
+                              },
+                            }
+                          : { submissionDestination },
+                        "form-submission-destination",
+                      );
+                    }}
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="database">Sistem KGJ (terenkripsi)</option>
+                    <option value="google_sheets">
+                      Sistem KGJ + Google Sheets
+                    </option>
+                  </select>
+                </label>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Respons selalu tersimpan terenkripsi di Sistem KGJ. Google
+                  Sheets menerima salinan append-only setelahnya.
+                </p>
+                {form.submissionDestination === "google_sheets" && (
+                  <div className="space-y-4 border-t border-border pt-4">
+                    {googleSheetsServiceAccountEmail && (
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold">
+                          Akses Google Sheets
+                        </p>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Bagikan Spreadsheet sebagai Editor kepada akun layanan
+                          KGJ.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <code className="min-w-0 break-all text-sm">
+                            {googleSheetsServiceAccountEmail}
+                          </code>
+                          <button
+                            type="button"
+                            className="min-h-10 rounded-full border border-border px-4 text-sm font-bold"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(
+                                  googleSheetsServiceAccountEmail,
+                                );
+                                setCopyEmailStatus("Email berhasil disalin.");
+                              } catch {
+                                setCopyEmailStatus(
+                                  "Email belum dapat disalin. Salin alamat di atas secara manual.",
+                                );
+                              }
+                            }}
+                          >
+                            Salin email
+                          </button>
+                        </div>
+                        <p
+                          role="status"
+                          className="text-xs text-muted-foreground"
+                        >
+                          {copyEmailStatus}
+                        </p>
+                      </div>
+                    )}
+                    <p className="text-sm font-semibold">
+                      {googleSheetsConfigurationVerified
+                        ? "Kolom Form telah disiapkan"
+                        : googleSheets.automatic &&
+                            googleSheets.setupFingerprint ===
+                              googleSheetsFingerprint
+                          ? "Konfigurasi kolom tersimpan"
+                          : googleSheetsConfigured
+                            ? "Konfigurasi Google Sheets belum diverifikasi"
+                            : "Akun layanan belum tersedia"}
+                    </p>
+                    <p className="-mt-3 text-xs leading-5 text-muted-foreground">
+                      {googleSheetsConfigured
+                        ? "Jangan edit tab saat penyiapan atau ubah baris judul setelahnya. Respons tetap tersimpan di Sistem KGJ."
+                        : "Akun layanan belum dikonfigurasi. Minta admin teknis melengkapinya di Pengaturan Situs."}
+                    </p>
+                    <label className="block">
+                      ID Spreadsheet
+                      <input
+                        aria-label="ID Spreadsheet"
+                        disabled={checkingSheets}
+                        value={spreadsheetId}
+                        onChange={(event) => {
+                          setSheetOptions(null);
+                          setConnectionError(null);
+                          setVerifiedGoogleSheetsFingerprint(null);
+                          onChange(
+                            {
+                              googleSheets: {
+                                ...googleSheets,
+                                spreadsheetId: event.target.value.trim(),
+                                spreadsheetUrl: "",
+                              },
+                            },
+                            "form-google-sheets-id",
+                          );
+                        }}
+                        onBlur={onEditEnd}
+                        placeholder="Contoh: 1AbCdEf..."
                         className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
                       />
                       <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                        Gunakan nama persis pada tab Spreadsheet, tanpa tanda
-                        petik atau rentang seperti A:E.
+                        Salin bagian URL yang berada setelah `/d/` pada Google
+                        Sheets.
                       </span>
                     </label>
-                  )}
-                  <button
-                    type="button"
-                    onClick={prepareGoogleSheet}
-                    disabled={
-                      checkingSheets ||
-                      !selectedSheet ||
-                      !googleSheetsDestinationReady ||
-                      hasDuplicateColumns
-                    }
-                    className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary disabled:opacity-50"
-                  >
-                    {checkingSheets ? "Memeriksa..." : "Siapkan kolom Form"}
-                  </button>
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-semibold">
-                      Kolom Form otomatis
-                    </legend>
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      Kolom mengikuti pertanyaan Form dan dipertahankan saat
-                      urutan pertanyaan berubah.
-                    </p>
-                    {form.fields.map((field) => {
-                      const mapping = googleSheets.fieldMappings.find(
-                        (item) => item.fieldName === field.name,
-                      ) ?? { fieldName: field.name, column: "" };
-                      return (
-                        <div key={field.id} className="flex items-center gap-3">
-                          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                            {field.label}
-                          </span>
-                          <span className="text-sm text-muted-foreground">
-                            {mapping.column}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </fieldset>
-                  {hasDuplicateColumns && (
-                    <p role="alert" className="text-sm text-destructive">
-                      Setiap pertanyaan harus memakai kolom yang berbeda.
-                    </p>
-                  )}
-                  {hasOutOfRangeColumn && !hasDuplicateColumns && (
-                    <p className="text-xs text-muted-foreground">
-                      Kolom tambahan akan dibuat saat penyiapan.
-                    </p>
-                  )}
-                </div>
-              )}
-            </fieldset>
-            <fieldset className="space-y-3 border-b border-border pb-4">
-              <legend className="font-semibold">Tracking Form</legend>
-              <label className="block">
-                Sumber Meta Form
-                <select
-                  disabled={!canManageFormMeta || metaPending}
-                  value={metaMode}
-                  onChange={(event) => {
-                    const mode = event.target.value as
-                      "inherit" | "disabled" | "custom";
-                    setPendingCustomMode(
-                      mode === "custom" ? { source: form.metaConfig } : null,
-                    );
-                    setMetaMessage("");
-                    if (mode !== "custom")
-                      onChange({ metaConfig: { mode } }, "form-meta-config");
-                  }}
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="inherit">Ikuti Meta cabang</option>
-                  <option value="custom">Meta khusus Form</option>
-                  <option value="disabled">Nonaktifkan Meta Form</option>
-                </select>
-              </label>
-              {!canManageFormMeta && (
-                <p className="text-xs text-muted-foreground">
-                  Hanya admin teknis dapat mengubah konfigurasi Meta.
-                </p>
-              )}
-              {metaMode === "custom" && canManageFormMeta && (
-                <div className="space-y-3">
-                  {form.metaConfig?.mode !== "custom" && (
-                    <p className="text-sm text-muted-foreground">
-                      Konfigurasi khusus belum disimpan.
-                    </p>
-                  )}
-                  <label className="block">
-                    Pixel ID
-                    <input
-                      value={metaPixelId}
-                      onChange={(event) =>
-                        setPixelInput({
-                          source: form.metaConfig,
-                          value: event.target.value,
-                        })
-                      }
-                      inputMode="numeric"
-                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                    />
-                  </label>
-                  <label className="block">
-                    Token CAPI
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      value={metaToken}
-                      onChange={(event) => setMetaToken(event.target.value)}
-                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                    />
-                  </label>
-                  <label className="block">
-                    Test Event Code (opsional)
-                    <input
-                      value={metaTestCode}
-                      onChange={(event) => setMetaTestCode(event.target.value)}
-                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                    />
-                  </label>
-                  <p className="text-xs text-muted-foreground">
-                    Token disimpan terenkripsi dan tidak ditampilkan kembali.
-                    Masukkan token untuk menyimpan konfigurasi baru.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={metaPending}
-                    className="min-h-10 rounded-full border border-border px-4 font-semibold disabled:opacity-50"
-                    onClick={async () => {
-                      setMetaPending(true);
-                      setMetaMessage("");
-                      try {
-                        const result = await saveFormMetaCredentials({
-                          branchId,
-                          formId: form.id,
-                          pixelId: metaPixelId,
-                          token: metaToken,
-                          testCode: metaTestCode,
-                        });
-                        if (result.ok) {
-                          setPendingCustomMode(null);
-                          setPixelInput(null);
-                          onChange(
-                            {
-                              metaConfig: {
-                                mode: "custom",
-                                configId: result.configId,
-                                pixelId: result.pixelId,
+                    <button
+                      type="button"
+                      onClick={checkGoogleSheetsConnection}
+                      disabled={checkingSheets || !googleSheetsConfigured}
+                      className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary disabled:opacity-50"
+                    >
+                      {checkingSheets
+                        ? "Memeriksa koneksi..."
+                        : "Periksa koneksi & pilih tab"}
+                    </button>
+                    {connectionError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {connectionError}
+                      </p>
+                    )}
+                    {sheetOptions ? (
+                      <label className="block">
+                        Nama tab
+                        <select
+                          aria-label="Nama tab"
+                          disabled={checkingSheets}
+                          value={googleSheets.sheetName}
+                          onChange={(event) => {
+                            onChange(
+                              {
+                                googleSheets: {
+                                  ...googleSheets,
+                                  sheetName: event.target.value,
+                                },
                               },
-                            },
-                            "form-meta-config",
-                          );
-                          setMetaToken("");
-                          setMetaTestCode("");
-                          setMetaMessage(
-                            "Konfigurasi siap disimpan di draft. Pastikan draft tersimpan, lalu terbitkan.",
-                          );
-                        } else setMetaMessage(result.message);
-                      } catch {
-                        setMetaMessage(
-                          "Konfigurasi Meta belum dapat disimpan. Coba lagi.",
-                        );
-                      } finally {
-                        setMetaPending(false);
+                              "form-google-sheets-tab",
+                            );
+                          }}
+                          onBlur={onEditEnd}
+                          className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                        >
+                          <option value="">Pilih tab Spreadsheet</option>
+                          {googleSheets.sheetName && !selectedSheet && (
+                            <option value={googleSheets.sheetName} disabled>
+                              Tab tersimpan tidak ditemukan:{" "}
+                              {googleSheets.sheetName}
+                            </option>
+                          )}
+                          {sheetOptions.map((sheet) => (
+                            <option key={sheet.title} value={sheet.title}>
+                              {sheet.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <label className="block">
+                        Nama tab
+                        <input
+                          aria-label="Nama tab"
+                          disabled={checkingSheets}
+                          value={googleSheets.sheetName}
+                          onChange={(event) =>
+                            onChange(
+                              {
+                                googleSheets: {
+                                  ...googleSheets,
+                                  sheetName: event.target.value,
+                                },
+                              },
+                              "form-google-sheets-tab",
+                            )
+                          }
+                          onBlur={onEditEnd}
+                          maxLength={100}
+                          className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                        />
+                        <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                          Gunakan nama persis pada tab Spreadsheet, tanpa tanda
+                          petik atau rentang seperti A:E.
+                        </span>
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={prepareGoogleSheet}
+                      disabled={
+                        checkingSheets ||
+                        !selectedSheet ||
+                        !googleSheetsDestinationReady ||
+                        hasDuplicateColumns
                       }
+                      className="min-h-11 rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary disabled:opacity-50"
+                    >
+                      {checkingSheets ? "Memeriksa..." : "Siapkan kolom Form"}
+                    </button>
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-semibold">
+                        Kolom Form otomatis
+                      </legend>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Kolom mengikuti pertanyaan Form dan dipertahankan saat
+                        urutan pertanyaan berubah.
+                      </p>
+                      {form.fields.map((field) => {
+                        const mapping = googleSheets.fieldMappings.find(
+                          (item) => item.fieldName === field.name,
+                        ) ?? { fieldName: field.name, column: "" };
+                        return (
+                          <div
+                            key={field.id}
+                            className="flex items-center gap-3"
+                          >
+                            <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                              {field.label}
+                            </span>
+                            <span className="text-sm text-muted-foreground">
+                              {mapping.column}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </fieldset>
+                    {hasDuplicateColumns && (
+                      <p role="alert" className="text-sm text-destructive">
+                        Setiap pertanyaan harus memakai kolom yang berbeda.
+                      </p>
+                    )}
+                    {hasOutOfRangeColumn && !hasDuplicateColumns && (
+                      <p className="text-xs text-muted-foreground">
+                        Kolom tambahan akan dibuat saat penyiapan.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </fieldset>
+              <fieldset className="space-y-3 border-b border-border pb-4">
+                <legend className="font-semibold">Tracking Form</legend>
+                <label className="block">
+                  Sumber Meta Form
+                  <select
+                    disabled={!canManageFormMeta || metaPending}
+                    value={metaMode}
+                    onChange={(event) => {
+                      const mode = event.target.value as
+                        "inherit" | "disabled" | "custom";
+                      setPendingCustomMode(
+                        mode === "custom" ? { source: form.metaConfig } : null,
+                      );
+                      setMetaMessage("");
+                      if (mode !== "custom")
+                        onChange({ metaConfig: { mode } }, "form-meta-config");
                     }}
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
                   >
-                    {metaPending ? "Menyimpan..." : "Simpan Meta Form"}
-                  </button>
-                  {metaMessage && (
-                    <p role="status" className="text-sm">
-                      {metaMessage}
+                    <option value="inherit">Ikuti Meta cabang</option>
+                    <option value="custom">Meta khusus Form</option>
+                    <option value="disabled">Nonaktifkan Meta Form</option>
+                  </select>
+                </label>
+                {!canManageFormMeta && (
+                  <p className="text-xs text-muted-foreground">
+                    Hanya admin teknis dapat mengubah konfigurasi Meta.
+                  </p>
+                )}
+                {metaMode === "custom" && canManageFormMeta && (
+                  <div className="space-y-3">
+                    {form.metaConfig?.mode !== "custom" && (
+                      <p className="text-sm text-muted-foreground">
+                        Konfigurasi khusus belum disimpan.
+                      </p>
+                    )}
+                    <label className="block">
+                      Pixel ID
+                      <input
+                        value={metaPixelId}
+                        onChange={(event) =>
+                          setPixelInput({
+                            source: form.metaConfig,
+                            value: event.target.value,
+                          })
+                        }
+                        inputMode="numeric"
+                        className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                      />
+                    </label>
+                    <label className="block">
+                      Token CAPI
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={metaToken}
+                        onChange={(event) => setMetaToken(event.target.value)}
+                        className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                      />
+                    </label>
+                    <label className="block">
+                      Test Event Code (opsional)
+                      <input
+                        value={metaTestCode}
+                        onChange={(event) =>
+                          setMetaTestCode(event.target.value)
+                        }
+                        className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                      />
+                    </label>
+                    <p className="text-xs text-muted-foreground">
+                      Token disimpan terenkripsi dan tidak ditampilkan kembali.
+                      Masukkan token untuk menyimpan konfigurasi baru.
                     </p>
+                    <button
+                      type="button"
+                      disabled={metaPending}
+                      className="min-h-10 rounded-full border border-border px-4 font-semibold disabled:opacity-50"
+                      onClick={async () => {
+                        setMetaPending(true);
+                        setMetaMessage("");
+                        try {
+                          const result = await saveFormMetaCredentials({
+                            branchId,
+                            formId: form.id,
+                            pixelId: metaPixelId,
+                            token: metaToken,
+                            testCode: metaTestCode,
+                          });
+                          if (result.ok) {
+                            setPendingCustomMode(null);
+                            setPixelInput(null);
+                            onChange(
+                              {
+                                metaConfig: {
+                                  mode: "custom",
+                                  configId: result.configId,
+                                  pixelId: result.pixelId,
+                                },
+                              },
+                              "form-meta-config",
+                            );
+                            setMetaToken("");
+                            setMetaTestCode("");
+                            setMetaMessage(
+                              "Konfigurasi siap disimpan di draft. Pastikan draft tersimpan, lalu terbitkan.",
+                            );
+                          } else setMetaMessage(result.message);
+                        } catch {
+                          setMetaMessage(
+                            "Konfigurasi Meta belum dapat disimpan. Coba lagi.",
+                          );
+                        } finally {
+                          setMetaPending(false);
+                        }
+                      }}
+                    >
+                      {metaPending ? "Menyimpan..." : "Simpan Meta Form"}
+                    </button>
+                    {metaMessage && (
+                      <p role="status" className="text-sm">
+                        {metaMessage}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <label className="block">
+                  Event Meta saat mulai mengisi
+                  <select
+                    value={
+                      !form.startMetaEventName
+                        ? ""
+                        : isStandardFormSelection(
+                              form.startMetaEventName,
+                              form.metaStandardEvents?.start,
+                            )
+                          ? form.startMetaEventName
+                          : "custom"
+                    }
+                    onChange={(event) =>
+                      onChange(
+                        {
+                          metaStandardEvents: {
+                            ...form.metaStandardEvents,
+                            start:
+                              event.target.value !== "custom" &&
+                              event.target.value !== "",
+                          },
+                          startMetaEventName:
+                            event.target.value === "custom"
+                              ? "FormStarted"
+                              : event.target.value || null,
+                        },
+                        "form-start-meta-event",
+                      )
+                    }
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="">Jangan kirim event Meta</option>
+                    {formMetaEventOptions.map((eventName) => (
+                      <option key={eventName} value={eventName}>
+                        {eventName}
+                      </option>
+                    ))}
+                    <option value="custom">Event custom</option>
+                  </select>
+                </label>
+                {form.startMetaEventName &&
+                  !isStandardFormSelection(
+                    form.startMetaEventName,
+                    form.metaStandardEvents?.start,
+                  ) && (
+                    <Editor
+                      label="Nama event custom mulai mengisi"
+                      value={form.startMetaEventName}
+                      onChange={(startMetaEventName) =>
+                        onChange(
+                          {
+                            startMetaEventName,
+                            metaStandardEvents: {
+                              ...form.metaStandardEvents,
+                              start: false,
+                            },
+                          },
+                          "form-start-meta-event-custom",
+                        )
+                      }
+                      onBlur={onEditEnd}
+                    />
                   )}
-                </div>
-              )}
-              <label className="block">
-                Event Meta saat mulai mengisi
-                <select
-                  value={
-                    !form.startMetaEventName
-                      ? ""
-                      : isStandardFormSelection(
-                            form.startMetaEventName,
-                            form.metaStandardEvents?.start,
-                          )
-                        ? form.startMetaEventName
-                        : "custom"
-                  }
-                  onChange={(event) =>
-                    onChange(
-                      {
-                        metaStandardEvents: {
-                          ...form.metaStandardEvents,
-                          start:
-                            event.target.value !== "custom" &&
-                            event.target.value !== "",
-                        },
-                        startMetaEventName:
-                          event.target.value === "custom"
-                            ? "FormStarted"
-                            : event.target.value || null,
-                      },
-                      "form-start-meta-event",
-                    )
-                  }
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="">Jangan kirim event Meta</option>
-                  {formMetaEventOptions.map((eventName) => (
-                    <option key={eventName} value={eventName}>
-                      {eventName}
-                    </option>
-                  ))}
-                  <option value="custom">Event custom</option>
-                </select>
-              </label>
-              {form.startMetaEventName &&
-                !isStandardFormSelection(
-                  form.startMetaEventName,
-                  form.metaStandardEvents?.start,
-                ) && (
-                  <Editor
-                    label="Nama event custom mulai mengisi"
-                    value={form.startMetaEventName}
-                    onChange={(startMetaEventName) =>
+                <label className="block">
+                  Event Meta setelah respons tersimpan
+                  <select
+                    value={
+                      !form.metaEventName
+                        ? ""
+                        : standardFormMetaEvent
+                          ? form.metaEventName
+                          : "custom"
+                    }
+                    onChange={(event) => {
+                      const value = event.target.value;
                       onChange(
                         {
-                          startMetaEventName,
                           metaStandardEvents: {
                             ...form.metaStandardEvents,
-                            start: false,
+                            submit: value !== "custom" && value !== "",
+                          },
+                          metaEventName:
+                            value === ""
+                              ? null
+                              : value === "custom"
+                                ? "FormSubmitted"
+                                : value,
+                        },
+                        "form-meta-event",
+                      );
+                    }}
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="">Jangan kirim event Meta</option>
+                    {formMetaEventOptions.map((eventName) => (
+                      <option key={eventName} value={eventName}>
+                        {eventName}
+                      </option>
+                    ))}
+                    <option value="custom">Event custom</option>
+                  </select>
+                </label>
+                {!standardFormMetaEvent && form.metaEventName && (
+                  <Editor
+                    label="Nama event custom"
+                    value={form.metaEventName}
+                    onChange={(metaEventName) =>
+                      onChange(
+                        {
+                          metaEventName,
+                          metaStandardEvents: {
+                            ...form.metaStandardEvents,
+                            submit: false,
                           },
                         },
-                        "form-start-meta-event-custom",
+                        "form-meta-event-custom",
                       )
                     }
                     onBlur={onEditEnd}
                   />
                 )}
-              <label className="block">
-                Event Meta setelah respons tersimpan
-                <select
-                  value={
-                    !form.metaEventName
-                      ? ""
-                      : standardFormMetaEvent
-                        ? form.metaEventName
-                        : "custom"
-                  }
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    onChange(
-                      {
-                        metaStandardEvents: {
-                          ...form.metaStandardEvents,
-                          submit: value !== "custom" && value !== "",
-                        },
-                        metaEventName:
-                          value === ""
-                            ? null
-                            : value === "custom"
-                              ? "FormSubmitted"
-                              : value,
-                      },
-                      "form-meta-event",
-                    );
-                  }}
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="">Jangan kirim event Meta</option>
-                  {formMetaEventOptions.map((eventName) => (
-                    <option key={eventName} value={eventName}>
-                      {eventName}
-                    </option>
-                  ))}
-                  <option value="custom">Event custom</option>
-                </select>
-              </label>
-              {!standardFormMetaEvent && form.metaEventName && (
-                <Editor
-                  label="Nama event custom"
-                  value={form.metaEventName}
-                  onChange={(metaEventName) =>
-                    onChange(
-                      {
-                        metaEventName,
-                        metaStandardEvents: {
-                          ...form.metaStandardEvents,
-                          submit: false,
-                        },
-                      },
-                      "form-meta-event-custom",
-                    )
-                  }
-                  onBlur={onEditEnd}
-                />
-              )}
-              <label className="block">
-                Event Meta saat popup berhasil tampil
-                <select
-                  value={
-                    !form.thankYouMetaEventName
-                      ? ""
-                      : isStandardFormSelection(
-                            form.thankYouMetaEventName,
-                            form.metaStandardEvents?.thankYou,
-                          )
-                        ? form.thankYouMetaEventName
-                        : "custom"
-                  }
-                  onChange={(event) =>
-                    onChange(
-                      {
-                        metaStandardEvents: {
-                          ...form.metaStandardEvents,
-                          thankYou:
-                            event.target.value !== "custom" &&
-                            event.target.value !== "",
-                        },
-                        thankYouMetaEventName:
-                          event.target.value === "custom"
-                            ? "FormThankYou"
-                            : event.target.value || null,
-                      },
-                      "form-thank-you-meta-event",
-                    )
-                  }
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="">Jangan kirim event Meta</option>
-                  {formMetaEventOptions.map((eventName) => (
-                    <option key={eventName} value={eventName}>
-                      {eventName}
-                    </option>
-                  ))}
-                  <option value="custom">Event custom</option>
-                </select>
-              </label>
-              {form.thankYouMetaEventName &&
-                !isStandardFormSelection(
-                  form.thankYouMetaEventName,
-                  form.metaStandardEvents?.thankYou,
-                ) && (
-                  <Editor
-                    label="Nama event custom popup"
-                    value={form.thankYouMetaEventName}
-                    onChange={(thankYouMetaEventName) =>
+                <label className="block">
+                  Event Meta saat popup berhasil tampil
+                  <select
+                    value={
+                      !form.thankYouMetaEventName
+                        ? ""
+                        : isStandardFormSelection(
+                              form.thankYouMetaEventName,
+                              form.metaStandardEvents?.thankYou,
+                            )
+                          ? form.thankYouMetaEventName
+                          : "custom"
+                    }
+                    onChange={(event) =>
                       onChange(
                         {
-                          thankYouMetaEventName,
                           metaStandardEvents: {
                             ...form.metaStandardEvents,
-                            thankYou: false,
+                            thankYou:
+                              event.target.value !== "custom" &&
+                              event.target.value !== "",
                           },
+                          thankYouMetaEventName:
+                            event.target.value === "custom"
+                              ? "FormThankYou"
+                              : event.target.value || null,
                         },
-                        "form-thank-you-meta-event-custom",
+                        "form-thank-you-meta-event",
                       )
                     }
-                    onBlur={onEditEnd}
-                  />
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="">Jangan kirim event Meta</option>
+                    {formMetaEventOptions.map((eventName) => (
+                      <option key={eventName} value={eventName}>
+                        {eventName}
+                      </option>
+                    ))}
+                    <option value="custom">Event custom</option>
+                  </select>
+                </label>
+                {form.thankYouMetaEventName &&
+                  !isStandardFormSelection(
+                    form.thankYouMetaEventName,
+                    form.metaStandardEvents?.thankYou,
+                  ) && (
+                    <Editor
+                      label="Nama event custom popup"
+                      value={form.thankYouMetaEventName}
+                      onChange={(thankYouMetaEventName) =>
+                        onChange(
+                          {
+                            thankYouMetaEventName,
+                            metaStandardEvents: {
+                              ...form.metaStandardEvents,
+                              thankYou: false,
+                            },
+                          },
+                          "form-thank-you-meta-event-custom",
+                        )
+                      }
+                      onBlur={onEditEnd}
+                    />
+                  )}
+                {(() => {
+                  const names = [
+                    form.startMetaEventName,
+                    form.metaEventName,
+                    form.thankYouMetaEventName,
+                    form.whatsappMetaEventName,
+                  ].filter(Boolean);
+                  return new Set(names).size !== names.length;
+                })() && (
+                  <p className="text-xs text-muted-foreground">
+                    Event yang sama pada beberapa tahap dapat menghitung
+                    beberapa kejadian.
+                  </p>
                 )}
-              {(() => {
-                const names = [
+                <label className="block">
+                  Event Meta saat menuju WhatsApp
+                  <select
+                    value={
+                      !form.whatsappMetaEventName
+                        ? ""
+                        : isStandardFormSelection(
+                              form.whatsappMetaEventName,
+                              form.metaStandardEvents?.whatsapp,
+                            )
+                          ? form.whatsappMetaEventName
+                          : "custom"
+                    }
+                    onChange={(event) =>
+                      onChange(
+                        {
+                          metaStandardEvents: {
+                            ...form.metaStandardEvents,
+                            whatsapp:
+                              event.target.value !== "custom" &&
+                              event.target.value !== "",
+                          },
+                          whatsappMetaEventName:
+                            event.target.value === "custom"
+                              ? "FormWhatsapp"
+                              : event.target.value || null,
+                        },
+                        "form-whatsapp-meta-event",
+                      )
+                    }
+                    className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                  >
+                    <option value="">
+                      {form.metaConfig && form.metaConfig.mode !== "inherit"
+                        ? "Jangan kirim event Meta"
+                        : "Gunakan tracking klik WhatsApp biasa"}
+                    </option>
+                    {formMetaEventNames.map((eventName) => (
+                      <option key={eventName} value={eventName}>
+                        {eventName}
+                      </option>
+                    ))}
+                    <option value="custom">Event custom</option>
+                  </select>
+                </label>
+                {form.whatsappMetaEventName &&
+                  !isStandardFormSelection(
+                    form.whatsappMetaEventName,
+                    form.metaStandardEvents?.whatsapp,
+                  ) && (
+                    <Editor
+                      label="Nama event custom WhatsApp"
+                      value={form.whatsappMetaEventName}
+                      onChange={(whatsappMetaEventName) =>
+                        onChange(
+                          {
+                            whatsappMetaEventName,
+                            metaStandardEvents: {
+                              ...form.metaStandardEvents,
+                              whatsapp: false,
+                            },
+                          },
+                          "form-whatsapp-meta-event-custom",
+                        )
+                      }
+                      onBlur={onEditEnd}
+                    />
+                  )}
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Untuk pengalihan otomatis, pilih event WhatsApp agar percobaan
+                  pengalihan tercatat di Meta.
+                </p>
+                {[
                   form.startMetaEventName,
                   form.metaEventName,
                   form.thankYouMetaEventName,
                   form.whatsappMetaEventName,
-                ].filter(Boolean);
-                return new Set(names).size !== names.length;
-              })() && (
-                <p className="text-xs text-muted-foreground">
-                  Event yang sama pada beberapa tahap dapat menghitung beberapa
-                  kejadian.
-                </p>
-              )}
-              <label className="block">
-                Event Meta saat menuju WhatsApp
-                <select
-                  value={
-                    !form.whatsappMetaEventName
-                      ? ""
-                      : isStandardFormSelection(
-                            form.whatsappMetaEventName,
-                            form.metaStandardEvents?.whatsapp,
+                ].includes("Purchase") && (
+                  <p className="text-xs text-muted-foreground">
+                    Purchase digunakan untuk pembelian nyata; event Form tidak
+                    mengirim nilai atau mata uang.
+                  </p>
+                )}
+                <fieldset className="space-y-3 border-t border-border pt-4">
+                  <legend className="text-sm font-semibold">
+                    Pencocokan Meta (opsional)
+                  </legend>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Pilih hanya data yang boleh digunakan untuk pengukuran iklan
+                    Meta. Nilai diproses di server dan dikirim sebagai hash
+                    setelah Form tersimpan. Pastikan pemberitahuan privasi
+                    sesuai. Jika nama lengkap dipilih, hanya kata pertama
+                    digunakan sebagai nama depan; nomor lokal 0 memakai kode
+                    Indonesia. Event WhatsApp biasa tidak menyertakan data Form:
+                    pilih event Meta WhatsApp untuk menggunakan pencocokan.
+                  </p>
+                  {(
+                    [
+                      ["emailField", "Email", "email"],
+                      ["phoneField", "Telepon / WhatsApp", "tel"],
+                      ["firstNameField", "Nama depan", "text"],
+                    ] as const
+                  ).map(([key, title, fieldType]) => (
+                    <label key={key} className="block text-sm">
+                      {title}
+                      <select
+                        value={form.metaMatching?.[key] ?? ""}
+                        onChange={(event) =>
+                          onChange(
+                            {
+                              metaMatching: {
+                                ...form.metaMatching,
+                                [key]: event.target.value || undefined,
+                              },
+                            },
+                            "form-meta-matching",
                           )
-                        ? form.whatsappMetaEventName
-                        : "custom"
-                  }
-                  onChange={(event) =>
-                    onChange(
-                      {
-                        metaStandardEvents: {
-                          ...form.metaStandardEvents,
-                          whatsapp:
-                            event.target.value !== "custom" &&
-                            event.target.value !== "",
-                        },
-                        whatsappMetaEventName:
-                          event.target.value === "custom"
-                            ? "FormWhatsapp"
-                            : event.target.value || null,
-                      },
-                      "form-whatsapp-meta-event",
-                    )
-                  }
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="">
-                    {form.metaConfig && form.metaConfig.mode !== "inherit"
-                      ? "Jangan kirim event Meta"
-                      : "Gunakan tracking klik WhatsApp biasa"}
-                  </option>
-                  {formMetaEventNames.map((eventName) => (
-                    <option key={eventName} value={eventName}>
-                      {eventName}
-                    </option>
+                        }
+                        className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
+                      >
+                        <option value="">Tidak digunakan</option>
+                        {form.fields
+                          .filter(
+                            (field) =>
+                              field.type === fieldType || field.type === "text",
+                          )
+                          .map((field) => (
+                            <option key={field.id} value={field.name}>
+                              {field.label}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
                   ))}
-                  <option value="custom">Event custom</option>
-                </select>
-              </label>
-              {form.whatsappMetaEventName &&
-                !isStandardFormSelection(
-                  form.whatsappMetaEventName,
-                  form.metaStandardEvents?.whatsapp,
-                ) && (
+                </fieldset>
+              </fieldset>
+              <details className="border-t border-border pt-4" open>
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Pesan setelah form dikirim
+                </summary>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Ditampilkan saat data berhasil tersimpan, sebelum pengunjung
+                  memilih untuk membuka WhatsApp.
+                </p>
+                <div className="mt-3 space-y-3">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.autoWhatsapp === true}
+                      onChange={(event) =>
+                        onChange(
+                          { autoWhatsapp: event.target.checked },
+                          "form-auto-whatsapp",
+                        )
+                      }
+                    />
+                    Buka WhatsApp otomatis setelah respons tersimpan
+                  </label>
+                  {form.autoWhatsapp && (
+                    <p className="text-xs text-muted-foreground">
+                      Pembukaan otomatis tidak dicatat sebagai klik WhatsApp.
+                      Event Meta mengikuti pilihan event WhatsApp di atas.
+                    </p>
+                  )}
                   <Editor
-                    label="Nama event custom WhatsApp"
-                    value={form.whatsappMetaEventName}
-                    onChange={(whatsappMetaEventName) =>
-                      onChange(
-                        {
-                          whatsappMetaEventName,
-                          metaStandardEvents: {
-                            ...form.metaStandardEvents,
-                            whatsapp: false,
-                          },
-                        },
-                        "form-whatsapp-meta-event-custom",
-                      )
+                    label="Judul terima kasih"
+                    value={form.thankYouTitle ?? "Terima kasih"}
+                    onChange={(thankYouTitle) =>
+                      onChange({ thankYouTitle }, "form-thank-you-title")
                     }
                     onBlur={onEditEnd}
                   />
-                )}
-              <p className="text-xs leading-5 text-muted-foreground">
-                Untuk pengalihan otomatis, pilih event WhatsApp agar percobaan
-                pengalihan tercatat di Meta.
-              </p>
-              {[
-                form.startMetaEventName,
-                form.metaEventName,
-                form.thankYouMetaEventName,
-                form.whatsappMetaEventName,
-              ].includes("Purchase") && (
-                <p className="text-xs text-muted-foreground">
-                  Purchase digunakan untuk pembelian nyata; event Form tidak
-                  mengirim nilai atau mata uang.
-                </p>
-              )}
-              <fieldset className="space-y-3 border-t border-border pt-4">
-                <legend className="text-sm font-semibold">
-                  Pencocokan Meta (opsional)
-                </legend>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  Pilih hanya data yang boleh digunakan untuk pengukuran iklan
-                  Meta. Nilai diproses di server dan dikirim sebagai hash
-                  setelah Form tersimpan. Pastikan pemberitahuan privasi sesuai.
-                  Jika nama lengkap dipilih, hanya kata pertama digunakan
-                  sebagai nama depan; nomor lokal 0 memakai kode Indonesia.
-                  Event WhatsApp biasa tidak menyertakan data Form: pilih event
-                  Meta WhatsApp untuk menggunakan pencocokan.
-                </p>
-                {(
-                  [
-                    ["emailField", "Email", "email"],
-                    ["phoneField", "Telepon / WhatsApp", "tel"],
-                    ["firstNameField", "Nama depan", "text"],
-                  ] as const
-                ).map(([key, title, fieldType]) => (
-                  <label key={key} className="block text-sm">
-                    {title}
-                    <select
-                      value={form.metaMatching?.[key] ?? ""}
-                      onChange={(event) =>
-                        onChange(
-                          {
-                            metaMatching: {
-                              ...form.metaMatching,
-                              [key]: event.target.value || undefined,
-                            },
-                          },
-                          "form-meta-matching",
-                        )
-                      }
-                      className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                    >
-                      <option value="">Tidak digunakan</option>
-                      {form.fields
-                        .filter(
-                          (field) =>
-                            field.type === fieldType || field.type === "text",
-                        )
-                        .map((field) => (
-                          <option key={field.id} value={field.name}>
-                            {field.label}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                ))}
-              </fieldset>
-            </fieldset>
-            <details className="border-t border-border pt-4" open>
-              <summary className="cursor-pointer text-sm font-semibold">
-                Pesan setelah form dikirim
-              </summary>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Ditampilkan saat data berhasil tersimpan, sebelum pengunjung
-                memilih untuk membuka WhatsApp.
-              </p>
-              <div className="mt-3 space-y-3">
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.autoWhatsapp === true}
-                    onChange={(event) =>
-                      onChange(
-                        { autoWhatsapp: event.target.checked },
-                        "form-auto-whatsapp",
-                      )
+                  <Editor
+                    label="Pesan terima kasih"
+                    value={
+                      form.thankYouMessage ??
+                      "Data Anda sudah kami terima. Lanjutkan ke WhatsApp untuk menghubungi cabang."
                     }
+                    onChange={(thankYouMessage) =>
+                      onChange({ thankYouMessage }, "form-thank-you-message")
+                    }
+                    onBlur={onEditEnd}
                   />
-                  Buka WhatsApp otomatis setelah respons tersimpan
-                </label>
-                {form.autoWhatsapp && (
-                  <p className="text-xs text-muted-foreground">
-                    Pembukaan otomatis tidak dicatat sebagai klik WhatsApp.
-                    Event Meta mengikuti pilihan event WhatsApp di atas.
-                  </p>
-                )}
-                <Editor
-                  label="Judul terima kasih"
-                  value={form.thankYouTitle ?? "Terima kasih"}
-                  onChange={(thankYouTitle) =>
-                    onChange({ thankYouTitle }, "form-thank-you-title")
-                  }
-                  onBlur={onEditEnd}
-                />
-                <Editor
-                  label="Pesan terima kasih"
-                  value={
-                    form.thankYouMessage ??
-                    "Data Anda sudah kami terima. Lanjutkan ke WhatsApp untuk menghubungi cabang."
-                  }
-                  onChange={(thankYouMessage) =>
-                    onChange({ thankYouMessage }, "form-thank-you-message")
-                  }
-                  onBlur={onEditEnd}
-                />
-                <Editor
-                  label="Label tombol lanjut"
-                  value={form.continueLabel ?? "Lanjut ke WhatsApp"}
-                  onChange={(continueLabel) =>
-                    onChange({ continueLabel }, "form-continue-label")
-                  }
-                  onBlur={onEditEnd}
-                />
-              </div>
-            </details>
-          </div>
-        </FormDialog>
-      </section>
-      {ctaProducts.length ? (
-        <div>
-          <label className="block">
-            CTA WhatsApp tujuan
-            <select
-              value={hasSelectedCta ? form.assignmentId : ""}
-              onChange={(event) =>
-                onChange({ assignmentId: event.target.value })
-              }
-              className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-            >
-              {!hasSelectedCta && (
-                <option value="" disabled>
-                  Pilih CTA WhatsApp tujuan
-                </option>
-              )}
-              {ctaProducts.map((product) => (
-                <option key={product.id} value={product.assignment!.id}>
-                  {product.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {selectedCta && (
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              CTA saat ini: {selectedCta.name}. Ubah jika form ditujukan ke CTA
-              lain.
-            </p>
-          )}
-        </div>
-      ) : (
-        <div className="border-y border-border py-4">
-          <p className="font-semibold">CTA WhatsApp tujuan belum tersedia.</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Tambahkan CTA WhatsApp aktif untuk cabang ini sebelum form dapat
-            digunakan.
-          </p>
-          <button
-            type="button"
-            onClick={onManageCta}
-            className="mt-3 min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            Atur CTA WhatsApp
-          </button>
-        </div>
-      )}
-      <div className="space-y-3 border-t border-border pt-4">
-        <fieldset>
-          <legend className="font-semibold">Pertanyaan form</legend>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Seret untuk mengurutkan. Pilih pertanyaan untuk mengubah isinya.
-          </p>
-          <ol
-            className="mt-3 space-y-2"
-            onDragOver={(event) => event.preventDefault()}
-          >
-            {form.fields.map((field, index) => (
-              <li
-                key={field.id}
-                data-form-field-index={index}
-                draggable
-                onDragStart={(event) =>
-                  event.dataTransfer.setData("text/plain", String(index))
-                }
-                onDragEnd={() => setDragOverFieldIndex(null)}
-                onDragEnter={() => setDragOverFieldIndex(index)}
-                onDrop={(event) => {
-                  const from = Number(event.dataTransfer.getData("text/plain"));
-                  if (Number.isInteger(from)) moveField(from, index);
-                  setDragOverFieldIndex(null);
-                }}
-                className={`flex min-h-12 items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
-                  activeField.id === field.id
-                    ? "border-[var(--kgj-accent)] bg-secondary"
-                    : "border-border bg-background"
-                } ${
-                  dragOverFieldIndex === index
-                    ? "border-dashed border-[var(--kgj-accent)]"
-                    : ""
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  data-form-field-drag-handle
-                  data-dragging={touchDragFieldId === field.id || undefined}
-                  className="touch-none cursor-grab text-[var(--kgj-accent)]"
-                  onPointerDown={(event) => {
-                    if (event.pointerType === "mouse") return;
-                    event.currentTarget.setPointerCapture?.(event.pointerId);
-                    touchDragFieldIdRef.current = field.id;
-                    setTouchDragFieldId(field.id);
-                  }}
-                  onPointerMove={(event) => {
-                    const draggedId = touchDragFieldIdRef.current;
-                    if (!draggedId) return;
-                    const target = document
-                      .elementFromPoint(event.clientX, event.clientY)
-                      ?.closest<HTMLElement>("[data-form-field-index]");
-                    const targetIndex = Number(target?.dataset.formFieldIndex);
-                    const from = form.fields.findIndex(
-                      (item) => item.id === draggedId,
-                    );
-                    if (from >= 0 && Number.isInteger(targetIndex))
-                      moveField(from, targetIndex);
-                  }}
-                  onPointerUp={endTouchFieldDrag}
-                  onPointerCancel={endTouchFieldDrag}
-                  onLostPointerCapture={endTouchFieldDrag}
-                >
-                  <DragHandleIcon />
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedFieldId(field.id)}
-                  className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  <span className="block truncate font-semibold">
-                    {field.label}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {formFieldTypes.find(([type]) => type === field.type)?.[1]}
-                    {field.required ? " · Wajib" : " · Opsional"}
-                    {(field.type === "select" || field.type === "radio") &&
-                      ` · ${field.options.length} pilihan`}
-                    {fieldOptionIssue(field) && (
-                      <span className="ml-1 font-semibold text-destructive">
-                        · Perlu diperbaiki
-                      </span>
-                    )}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={index === 0}
-                  onClick={() => moveField(index, index - 1)}
-                  className="min-h-10 px-1 text-xs font-bold disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
-                  aria-label={`Naikkan ${field.label}`}
-                >
-                  Naik
-                </button>
-                <button
-                  type="button"
-                  disabled={index === form.fields.length - 1}
-                  onClick={() => moveField(index, index + 1)}
-                  className="min-h-10 px-1 text-xs font-bold disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2"
-                  aria-label={`Turunkan ${field.label}`}
-                >
-                  Turun
-                </button>
-              </li>
-            ))}
-          </ol>
-        </fieldset>
-        <fieldset className="rounded-xl border border-border p-4">
-          <legend className="px-1 font-semibold">Atur pertanyaan</legend>
-          <label className="block font-semibold">
-            Pertanyaan
-            <input
-              value={activeField.label}
-              onChange={(event) =>
-                updateField(
-                  activeField.id,
-                  { label: event.target.value },
-                  `form-field-${activeField.id}-label`,
-                )
-              }
-              onBlur={onEditEnd}
-              className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3 font-normal"
-            />
-          </label>
-          <label className="mt-3 block">
-            Jenis jawaban
-            <select
-              value={activeField.type}
-              onChange={(event) => {
-                const type = event.target.value as PageBuilderFormField["type"];
-                updateField(activeField.id, {
-                  type,
-                  options:
-                    (type === "select" || type === "radio") &&
-                    activeField.options.length < 2
-                      ? ["Pilihan 1", "Pilihan 2"]
-                      : activeField.options,
-                });
-              }}
-              className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-            >
-              {formFieldTypes.map(([type, label]) => (
-                <option key={type} value={type}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {usesOptions && (
-            <fieldset className="mt-4 border-t border-border pt-4">
-              <legend className="font-semibold">Pilihan jawaban</legend>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Tambahkan 2–20 pilihan berbeda. Seret atau gunakan Naik/Turun
-                untuk mengurutkan.
-              </p>
-              <ol
-                className="mt-3 space-y-2"
-                onDragOver={(event) => event.preventDefault()}
-              >
-                {activeField.options.map((option, index) => (
-                  <li
-                    key={`${activeField.id}-${index}`}
-                    draggable
-                    onDragStart={(event) =>
-                      event.dataTransfer.setData("text/plain", String(index))
+                  <Editor
+                    label="Label tombol lanjut"
+                    value={form.continueLabel ?? "Lanjut ke WhatsApp"}
+                    onChange={(continueLabel) =>
+                      onChange({ continueLabel }, "form-continue-label")
                     }
-                    onDragEnd={() => setDragOverOptionIndex(null)}
-                    onDragEnter={() => setDragOverOptionIndex(index)}
-                    onDrop={(event) => {
-                      const from = Number(
-                        event.dataTransfer.getData("text/plain"),
-                      );
-                      if (Number.isInteger(from) && from !== index) {
-                        updateField(activeField.id, {
-                          options: moveItem(activeField.options, from, index),
-                        });
-                      }
-                      setDragOverOptionIndex(null);
-                    }}
-                    className={`flex items-center gap-2 rounded-lg border p-2 ${
-                      dragOverOptionIndex === index
-                        ? "border-dashed border-[var(--kgj-accent)]"
-                        : "border-border"
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="cursor-grab text-[var(--kgj-accent)]"
-                    >
-                      <DragHandleIcon />
-                    </span>
-                    <input
-                      aria-label={`Pilihan ${index + 1}`}
-                      value={option}
-                      onChange={(event) =>
-                        updateField(
-                          activeField.id,
-                          {
-                            options: activeField.options.map(
-                              (item, itemIndex) =>
-                                itemIndex === index ? event.target.value : item,
-                            ),
-                          },
-                          `form-field-${activeField.id}-options`,
-                        )
-                      }
-                      onBlur={onEditEnd}
-                      className="min-h-10 min-w-0 flex-1 rounded-lg border border-border bg-background px-3"
-                    />
-                    <button
-                      type="button"
-                      disabled={index === 0}
-                      onClick={() =>
-                        updateField(activeField.id, {
-                          options: moveItem(
-                            activeField.options,
-                            index,
-                            index - 1,
-                          ),
-                        })
-                      }
-                      className="min-h-10 px-1 text-xs font-bold disabled:opacity-40"
-                      aria-label={`Naikkan pilihan ${index + 1}`}
-                    >
-                      Naik
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === activeField.options.length - 1}
-                      onClick={() =>
-                        updateField(activeField.id, {
-                          options: moveItem(
-                            activeField.options,
-                            index,
-                            index + 1,
-                          ),
-                        })
-                      }
-                      className="min-h-10 px-1 text-xs font-bold disabled:opacity-40"
-                      aria-label={`Turunkan pilihan ${index + 1}`}
-                    >
-                      Turun
-                    </button>
-                    <button
-                      type="button"
-                      disabled={activeField.options.length <= 2}
-                      onClick={() =>
-                        updateField(activeField.id, {
-                          options: activeField.options.filter(
-                            (_, optionIndex) => optionIndex !== index,
-                          ),
-                        })
-                      }
-                      className="min-h-10 px-1 text-xs font-bold text-destructive disabled:opacity-40"
-                      aria-label={`Hapus pilihan ${index + 1}`}
-                    >
-                      Hapus
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              <button
-                type="button"
-                disabled={activeField.options.length >= 20}
-                onClick={() =>
-                  updateField(activeField.id, {
-                    options: [
-                      ...activeField.options,
-                      nextOptionLabel(activeField.options),
-                    ],
-                  })
-                }
-                className="mt-3 min-h-10 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary disabled:opacity-40"
-              >
-                Tambah pilihan
-              </button>
-              {optionError && (
-                <p
-                  role="alert"
-                  className="mt-2 text-xs leading-5 text-destructive"
-                >
-                  {optionError}
-                </p>
-              )}
-            </fieldset>
-          )}
-          <label className="mt-3 flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={activeField.required}
-              onChange={(event) =>
-                updateField(activeField.id, { required: event.target.checked })
-              }
-            />{" "}
-            Wajib diisi
-          </label>
-          <details className="mt-3 border-t border-border pt-3">
-            <summary className="cursor-pointer text-sm font-semibold">
-              Pengaturan tambahan
-            </summary>
-            <div className="mt-3 space-y-3">
-              <label className="block">
-                Contoh jawaban (opsional)
-                <input
-                  value={activeField.placeholder}
-                  onChange={(event) =>
-                    updateField(
-                      activeField.id,
-                      { placeholder: event.target.value },
-                      `form-field-${activeField.id}-placeholder`,
-                    )
-                  }
-                  onBlur={onEditEnd}
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                />
-              </label>
-              <label className="block">
-                Teks bantuan (opsional)
-                <input
-                  value={activeField.help}
-                  onChange={(event) =>
-                    updateField(
-                      activeField.id,
-                      { help: event.target.value },
-                      `form-field-${activeField.id}-help`,
-                    )
-                  }
-                  onBlur={onEditEnd}
-                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-background px-3"
-                />
-              </label>
-              <p className="text-xs leading-5 text-muted-foreground">
-                ID respons dibuat otomatis dan tidak berubah agar respons serta
-                ekspor lama tetap terbaca.
-              </p>
+                    onBlur={onEditEnd}
+                  />
+                </div>
+              </details>
             </div>
-          </details>
-          {form.fields.length > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                updateFields((fields) =>
-                  fields.filter((field) => field.id !== activeField.id),
-                );
-                setSelectedFieldId(
-                  form.fields[activeFieldIndex === 0 ? 1 : activeFieldIndex - 1]
-                    ?.id ?? null,
-                );
-              }}
-              className="mt-3 text-sm font-semibold text-destructive underline"
-            >
-              Hapus pertanyaan
-            </button>
-          )}
-        </fieldset>
-        <div className="flex flex-wrap gap-2">
-          {[
-            ["Nama lengkap", "text", true],
-            ["Nomor WhatsApp", "tel", true],
-            ["Email", "email", false],
-            ["Pertanyaan baru", "text", false],
-            ["Pilihan", "select", false],
-          ].map(([label, type, required]) => (
-            <button
-              key={String(label)}
-              type="button"
-              disabled={form.fields.length >= 20}
-              onClick={() =>
-                addField(
-                  label as string,
-                  type as PageBuilderFormField["type"],
-                  required as boolean,
-                )
-              }
-              className="min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary disabled:opacity-40"
-            >
-              + {label}
-            </button>
-          ))}
-        </div>
+          </FormDialog>
+        </section>
       </div>
     </div>
   );
@@ -4094,6 +4947,211 @@ function textAlignClass(align: "left" | "center" | "right" | undefined) {
       : "text-left";
 }
 
+const canvasRatioClasses = {
+  original: "min-h-20",
+  "1:1": "aspect-square",
+  "4:5": "aspect-[4/5]",
+  "16:9": "aspect-video",
+} as const;
+
+// Mirrors the public button presets in KGJ colours.
+const canvasButtonClasses = {
+  primary: "bg-foreground text-background",
+  soft: "bg-[var(--kgj-accent-soft)] text-foreground",
+  outline: "border border-foreground bg-transparent text-foreground",
+  card: "rounded-xl border border-border bg-card text-foreground shadow-sm",
+} as const;
+
+function canvasTypographyStyle(
+  block: Extract<PageBuilderBlock, { type: "rich_text" | "heading" }>,
+) {
+  const unset = block.fontSize === undefined && block.lineHeight === undefined;
+  return {
+    // Capped so a large size still fits the phone-width canvas.
+    fontSize:
+      block.fontSize === undefined
+        ? undefined
+        : `min(${block.fontSize}${block.fontUnit ?? "px"}, 2.5rem)`,
+    lineHeight: unset
+      ? undefined
+      : (block.lineHeight ?? (block.type === "heading" ? 1.2 : 1.5)),
+    fontWeight: block.type === "rich_text" && block.isBold ? 700 : undefined,
+    fontStyle: block.isItalic ? ("italic" as const) : undefined,
+  };
+}
+
+const sizeWords = { sm: "kecil", md: "sedang", lg: "besar" } as const;
+const alignWords = { left: "kiri", center: "tengah", right: "kanan" } as const;
+const alignItems = {
+  left: "items-start",
+  center: "items-center",
+  right: "items-end",
+} as const;
+
+function CanvasBar({ className }: { className: string }) {
+  return <span className={`block rounded-full ${className}`} />;
+}
+
+function sectionCanvasLook(
+  sectionKey: SectionBlock["sectionKey"],
+  appearance: SectionAppearance,
+): { visual: ReactNode; summary: string } | null {
+  switch (sectionKey) {
+    case "profile_logo": {
+      const size = appearance.logoSize ?? "md";
+      const shape = appearance.logoShape ?? "circle";
+      return {
+        visual: (
+          <span className="flex justify-center">
+            <span
+              className={`block bg-foreground/80 ${
+                { sm: "size-8", md: "size-11", lg: "size-14" }[size]
+              } ${shape === "circle" ? "rounded-full" : "rounded-xl"}`}
+            />
+          </span>
+        ),
+        summary: `Logo ${sizeWords[size]} · ${shape === "circle" ? "bulat" : "sudut membulat"}`,
+      };
+    }
+    case "brand_header": {
+      const size = appearance.nameSize ?? "md";
+      const align = appearance.textAlign ?? "center";
+      return {
+        visual: (
+          <span className={`flex flex-col gap-1.5 ${alignItems[align]}`}>
+            <CanvasBar
+              className={`bg-foreground/80 ${
+                { sm: "h-2.5 w-20", md: "h-3 w-28", lg: "h-4 w-36" }[size]
+              }`}
+            />
+            <CanvasBar className="h-1.5 w-40 max-w-full bg-foreground/30" />
+          </span>
+        ),
+        summary: `Nama ${sizeWords[size]} · rata ${alignWords[align]}`,
+      };
+    }
+    case "campaign_banner": {
+      const ratio = appearance.imageRatio ?? "4:5";
+      const showTitle = appearance.showTitle ?? true;
+      const showDescription = appearance.showDescription ?? true;
+      return {
+        visual: (
+          <span className="flex items-end gap-2">
+            <span
+              className={`block w-14 rounded-lg bg-foreground/25 ${canvasRatioClasses[ratio]}`}
+            />
+            <span className="flex flex-1 flex-col gap-1.5">
+              {showTitle && (
+                <CanvasBar className="h-2.5 w-24 bg-foreground/70" />
+              )}
+              {showDescription && (
+                <CanvasBar className="h-1.5 w-32 max-w-full bg-foreground/30" />
+              )}
+            </span>
+          </span>
+        ),
+        summary: [
+          ratio === "original" ? "Rasio asli" : `Rasio ${ratio}`,
+          showTitle && showDescription
+            ? "judul dan deskripsi tampil"
+            : showTitle
+              ? "tanpa deskripsi"
+              : showDescription
+                ? "tanpa judul"
+                : "tanpa judul dan deskripsi",
+        ].join(" · "),
+      };
+    }
+    case "gallery": {
+      const grid = appearance.galleryLayout === "grid";
+      const count = appearance.galleryInitialCount ?? 6;
+      const tiles = Array.from({ length: grid ? Math.min(count, 6) : 3 });
+      return {
+        visual: grid ? (
+          <span className="grid grid-cols-3 gap-1">
+            {tiles.map((_, index) => (
+              <span
+                key={index}
+                className="block aspect-square rounded-md bg-foreground/25"
+              />
+            ))}
+          </span>
+        ) : (
+          <span className="flex gap-1 overflow-hidden">
+            {tiles.map((_, index) => (
+              <span
+                key={index}
+                className="block aspect-[4/5] w-2/5 shrink-0 rounded-md bg-foreground/25"
+              />
+            ))}
+          </span>
+        ),
+        summary: grid
+          ? `Grid · ${count} foto awal`
+          : `Geser · ${count} foto awal${
+              appearance.galleryAutoplay === false ? "" : " · geser otomatis"
+            }`,
+      };
+    }
+    case "google_reviews":
+      return {
+        visual: null,
+        summary: appearance.reviewLimit
+          ? `${appearance.reviewLimit} ulasan tampil`
+          : "Semua ulasan pilihan tampil",
+      };
+    case "faq": {
+      const line = appearance.faqStyle === "line";
+      const openFirst = appearance.faqOpenFirst ?? false;
+      return {
+        visual: (
+          <span className="flex flex-col gap-1">
+            {[0, 1].map((index) => (
+              <span
+                key={index}
+                className={`flex flex-col gap-1 px-2 py-1.5 ${
+                  line
+                    ? "border-b border-foreground/20"
+                    : "rounded-md bg-background"
+                }`}
+              >
+                <CanvasBar className="h-1.5 w-28 bg-foreground/60" />
+                {index === 0 && openFirst && (
+                  <CanvasBar className="h-1.5 w-36 max-w-full bg-foreground/25" />
+                )}
+              </span>
+            ))}
+          </span>
+        ),
+        summary: `${line ? "Garis" : "Kartu"}${
+          openFirst ? " · pertanyaan pertama terbuka" : ""
+        }`,
+      };
+    }
+    case "footer": {
+      const center = appearance.footerLayout === "center";
+      const privacy = appearance.showPrivacyLink ?? true;
+      return {
+        visual: (
+          <span
+            className={`flex gap-1.5 border-t border-foreground/20 pt-2 ${
+              center ? "flex-col items-center" : "items-center justify-between"
+            }`}
+          >
+            <CanvasBar className="h-1.5 w-20 bg-foreground/50" />
+            {privacy && <CanvasBar className="h-1.5 w-12 bg-foreground/30" />}
+          </span>
+        ),
+        summary: `${center ? "Tengah" : "Kiri-kanan"} · tautan privasi ${
+          privacy ? "tampil" : "disembunyikan"
+        }`,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 function BlockCanvasPreview({
   block,
   catalog,
@@ -4106,6 +5164,7 @@ function BlockCanvasPreview({
       return (
         <span
           className={`line-clamp-3 block text-sm leading-6 whitespace-pre-line ${textAlignClass(block.textAlign)}`}
+          style={canvasTypographyStyle(block)}
         >
           {block.text || "Teks masih kosong"}
         </span>
@@ -4114,6 +5173,7 @@ function BlockCanvasPreview({
       return (
         <span
           className={`line-clamp-2 block font-serif text-lg leading-snug font-bold text-balance ${textAlignClass(block.textAlign)}`}
+          style={canvasTypographyStyle(block)}
         >
           {block.text}
         </span>
@@ -4124,13 +5184,30 @@ function BlockCanvasPreview({
           Konten HTML lama, hanya dapat dibaca.
         </span>
       );
-    case "image":
+    case "image": {
+      const ratio = block.aspectRatio ?? "original";
       return (
-        <span className="flex min-h-20 items-center justify-center gap-2 rounded-xl bg-secondary px-3 text-center text-sm text-muted-foreground">
-          <BlockIcon name="image" className="size-5 shrink-0" />
-          {block.path ? block.alt || "Gambar diunggah" : "Belum ada gambar"}
+        <span className="block">
+          <span
+            className={`flex items-center justify-center gap-2 bg-secondary px-3 text-center text-sm text-muted-foreground ${
+              canvasRatioClasses[ratio]
+            } ${block.corner === "square" ? "rounded-none" : "rounded-xl"}`}
+          >
+            <BlockIcon name="image" className="size-5 shrink-0" />
+            {block.path ? block.alt || "Gambar diunggah" : "Belum ada gambar"}
+          </span>
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {ratio === "original" ? "Rasio asli" : `Rasio ${ratio}`}
+            {block.corner === "square" ? " · sudut kotak" : ""}
+          </span>
+          {block.caption && (
+            <span className="mt-1 block text-center text-xs text-foreground">
+              {block.caption}
+            </span>
+          )}
         </span>
       );
+    }
     case "spacer": {
       const spacing = block.spacingPx ?? legacySpacerPx(block.size);
       return (
@@ -4149,21 +5226,44 @@ function BlockCanvasPreview({
     }
     case "product_cta":
       return (
-        <span
-          aria-hidden="true"
-          className="flex min-h-11 items-center gap-2 rounded-full bg-foreground px-4 text-sm font-bold text-background"
-        >
-          <BlockIcon name="whatsapp" className="size-5 shrink-0" />
-          <span className="truncate">{label(block, catalog)}</span>
+        <span className="block">
+          <span
+            aria-hidden="true"
+            className={`flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-bold ${
+              canvasButtonClasses[block.buttonStyle ?? "primary"]
+            }`}
+          >
+            <BlockIcon name="whatsapp" className="size-5 shrink-0" />
+            <span
+              className={`min-w-0 flex-1 truncate ${textAlignClass(block.textAlign ?? "center")}`}
+            >
+              {label(block, catalog)}
+            </span>
+          </span>
+          {block.showDescription === false && (
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Tanpa deskripsi
+            </span>
+          )}
         </span>
       );
     case "link":
       return (
         <span
           aria-hidden="true"
-          className="flex min-h-11 items-center justify-center rounded-full border border-border bg-background px-4 text-sm font-bold"
+          className={`flex min-h-11 items-center px-4 text-sm font-bold ${
+            block.buttonStyle
+              ? canvasButtonClasses[block.buttonStyle]
+              : "rounded-full border border-border bg-background"
+          } ${block.buttonStyle === "card" ? "" : "rounded-full"}`}
         >
-          <span className="truncate">{label(block, catalog)}</span>
+          <span
+            className={`min-w-0 flex-1 truncate ${textAlignClass(
+              block.textAlign ?? (block.buttonStyle ? "left" : "center"),
+            )}`}
+          >
+            {label(block, catalog)}
+          </span>
         </span>
       );
     case "form":
@@ -4177,13 +5277,24 @@ function BlockCanvasPreview({
       );
     case "section": {
       const details = sectionCanvasDetails[block.sectionKey];
+      const look = sectionCanvasLook(block.sectionKey, block.appearance ?? {});
       return (
-        <span className="flex items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-sm text-muted-foreground">
-          <BlockIcon
-            name={details.icon}
-            className="size-5 shrink-0 text-foreground"
-          />
-          {details.detail}
+        <span className="block rounded-xl bg-secondary px-3 py-2 text-sm text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <BlockIcon
+              name={details.icon}
+              className="size-5 shrink-0 text-foreground"
+            />
+            {details.detail}
+          </span>
+          {look && (
+            <>
+              <span aria-hidden="true" className="mt-2 block">
+                {look.visual}
+              </span>
+              <span className="mt-2 block text-xs">{look.summary}</span>
+            </>
+          )}
         </span>
       );
     }
@@ -4502,11 +5613,14 @@ function sectionTitleTextAlign(sectionKey: string): SectionTitle["textAlign"] {
 }
 
 function SectionTitleEditor({
+  part,
   block,
   sourceTitle,
   label,
   onChange,
 }: {
+  /** content: which title shows; style: how it looks. */
+  part: "content" | "style";
   block: SectionBlock;
   sourceTitle: string | null;
   label: string;
@@ -4527,6 +5641,42 @@ function SectionTitleEditor({
       : null;
   const titleInputId = `section-title-${block.id}`;
   const titleTextErrorId = `${titleInputId}-error`;
+
+  if (part === "style")
+    return title.mode === "hidden" ? (
+      <p className="text-sm leading-6 text-muted-foreground">
+        Judul bagian disembunyikan. Tampilkan lagi lewat tab Isi.
+      </p>
+    ) : (
+      <fieldset className="space-y-4">
+        <legend className="font-semibold">Tampilan judul bagian</legend>
+        <label className="block">
+          Level judul bagian
+          <select
+            value={title.level}
+            onChange={(event) =>
+              update({
+                level: event.target.value as SectionTitle["level"],
+              })
+            }
+            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
+          >
+            <option value="h2">H2</option>
+            <option value="h3">H3</option>
+            <option value="h4">H4</option>
+            <option value="h5">H5</option>
+            <option value="h6">H6</option>
+          </select>
+        </label>
+        <TypographyEditor
+          key={`${block.id}-${title.mode}`}
+          typography={title}
+          showFontSize
+          labelSuffix="judul bagian"
+          onChange={update}
+        />
+      </fieldset>
+    );
 
   return (
     <fieldset className="space-y-4 border-t border-border pt-4">
@@ -4590,35 +5740,6 @@ function SectionTitleEditor({
             </p>
           )}
         </div>
-      )}
-      {title.mode !== "hidden" && (
-        <>
-          <label className="block">
-            Level judul bagian
-            <select
-              value={title.level}
-              onChange={(event) =>
-                update({
-                  level: event.target.value as SectionTitle["level"],
-                })
-              }
-              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
-            >
-              <option value="h2">H2</option>
-              <option value="h3">H3</option>
-              <option value="h4">H4</option>
-              <option value="h5">H5</option>
-              <option value="h6">H6</option>
-            </select>
-          </label>
-          <TypographyEditor
-            key={`${block.id}-${title.mode}`}
-            typography={title}
-            showFontSize
-            labelSuffix="judul bagian"
-            onChange={update}
-          />
-        </>
       )}
     </fieldset>
   );

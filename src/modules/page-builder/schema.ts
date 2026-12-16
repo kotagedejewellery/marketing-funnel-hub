@@ -26,6 +26,29 @@ const headingTypographyFields = {
   textAlign: z.enum(["left", "center", "right"]).default("left"),
 };
 
+const textAlignSchema = z.enum(["left", "center", "right"]);
+const imageRatioSchema = z.enum(["original", "1:1", "4:5", "16:9"]);
+
+// Appearance presets for data sections. Every field is optional and an absent
+// field keeps the section's established look; each section reads only its own.
+const sectionAppearanceSchema = z.object({
+  logoSize: z.enum(["sm", "md", "lg"]).optional(),
+  logoShape: z.enum(["circle", "rounded"]).optional(),
+  nameSize: z.enum(["sm", "md", "lg"]).optional(),
+  textAlign: textAlignSchema.optional(),
+  showTitle: z.boolean().optional(),
+  showDescription: z.boolean().optional(),
+  imageRatio: imageRatioSchema.optional(),
+  galleryLayout: z.enum(["carousel", "grid"]).optional(),
+  galleryInitialCount: z.number().int().min(1).max(12).optional(),
+  galleryAutoplay: z.boolean().optional(),
+  faqStyle: z.enum(["card", "line"]).optional(),
+  faqOpenFirst: z.boolean().optional(),
+  reviewLimit: z.number().int().min(1).max(10).optional(),
+  footerLayout: z.enum(["split", "center"]).optional(),
+  showPrivacyLink: z.boolean().optional(),
+});
+
 const googleSheetsUrlSchema = z.url().refine((value) => {
   try {
     const url = new URL(value);
@@ -210,6 +233,9 @@ export const pageBuilderBlockSchema = z.discriminatedUnion("type", [
     type: z.literal("heading"),
     text: z.string().trim().min(1).max(4000),
     level: z.enum(["h1", "h2", "h3", "h4", "h5", "h6"]),
+    fontSize: z.number().int().min(8).max(200).optional(),
+    fontUnit: z.enum(["px", "pt"]).optional(),
+    lineHeight: z.number().min(1).max(2.5).optional(),
     ...headingTypographyFields,
   }),
   blockBase.extend({
@@ -227,6 +253,9 @@ export const pageBuilderBlockSchema = z.discriminatedUnion("type", [
         "Gambar harus berasal dari unggahan builder.",
       ),
     alt: z.string().trim().max(250),
+    caption: z.string().trim().max(300).optional(),
+    aspectRatio: imageRatioSchema.optional(),
+    corner: z.enum(["rounded", "square"]).optional(),
   }),
   blockBase
     .extend({
@@ -300,12 +329,25 @@ export const pageBuilderBlockSchema = z.discriminatedUnion("type", [
     whatsappMetaEventName: metaCtaEventOverrideSchema.nullable().optional(),
     fields: z.array(pageBuilderFormFieldSchema).min(1).max(20),
   }),
-  blockBase.extend({ type: z.literal("product_cta"), assignmentId: z.uuid() }),
-  blockBase.extend({ type: z.literal("link"), linkId: z.uuid() }),
+  blockBase.extend({
+    type: z.literal("product_cta"),
+    assignmentId: z.uuid(),
+    buttonStyle: z.enum(["primary", "soft", "outline"]).optional(),
+    showDescription: z.boolean().optional(),
+    textAlign: textAlignSchema.optional(),
+  }),
+  blockBase.extend({
+    type: z.literal("link"),
+    linkId: z.uuid(),
+    // Absent: follow the link's own data (custom button style or card).
+    buttonStyle: z.enum(["primary", "soft", "outline", "card"]).optional(),
+    textAlign: textAlignSchema.optional(),
+  }),
   blockBase.extend({
     type: z.literal("section"),
     sectionKey: z.enum(branchSectionKeys),
     title: sectionTitleSchema.optional(),
+    appearance: sectionAppearanceSchema.optional(),
   }),
 ]);
 

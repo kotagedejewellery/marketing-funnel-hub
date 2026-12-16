@@ -63,6 +63,17 @@ function addFromLibrary(name: string) {
   );
 }
 
+function openInspectorTab(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
+
+function openFormConfiguration() {
+  openInspectorTab("Pengiriman & tracking");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Atur konfigurasi Form" }),
+  );
+}
+
 describe("BranchPageBuilder", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -262,6 +273,7 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("tab", { name: "Pengiriman & tracking" }));
     expect(
       screen.getByRole("region", { name: "Ringkasan konfigurasi Form" }),
     ).toBeVisible();
@@ -325,9 +337,11 @@ describe("BranchPageBuilder", () => {
     ).toBeVisible();
     expect(screen.getByText("Galeri produk")).toBeVisible();
     expect(screen.getByText("2 aktif")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Ulasan Google/ }));
     expect(
       screen.getByRole("button", { name: "Atur ulasan Google" }),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Semua data$/ }));
 
     const sourceDataTitle = screen.getByRole("heading", {
       name: "Semua data halaman",
@@ -429,6 +443,7 @@ describe("BranchPageBuilder", () => {
     fireEvent.change(screen.getByLabelText("Teks"), {
       target: { value: "Halo terbaru" },
     });
+    openInspectorTab("Tampilan");
     fireEvent.change(screen.getByLabelText("Ukuran teks"), {
       target: { value: "18" },
     });
@@ -484,6 +499,66 @@ describe("BranchPageBuilder", () => {
     expect(
       screen.getByRole("heading", { name: "Semua data halaman" }),
     ).toBeVisible();
+  });
+
+  it("lists each page data once as a row that opens its manager and says whether the page uses it", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "2f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "faq",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [{ sectionKey: "faq", label: "FAQ" }],
+          products: [],
+          links: [],
+          sourceSummary: [
+            { id: "faq", label: "FAQ", detail: "8 aktif" },
+            { id: "gallery", label: "Galeri produk", detail: "0 aktif" },
+          ],
+        }}
+        dataTools={{
+          ...emptyDataTools,
+          faq: <p>Daftar FAQ cabang</p>,
+          tracking: <p>Pengaturan Pixel</p>,
+        }}
+        preview={null}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Semua data halaman" })[0],
+    );
+    const drawer = screen.getByRole("dialog");
+    expect(
+      within(drawer).getByRole("button", {
+        name: /^FAQ 8 aktif Dipakai di halaman/,
+      }),
+    ).toBeVisible();
+    expect(
+      within(drawer).getByRole("button", {
+        name: /^Galeri produk 0 aktif Belum dipakai/,
+      }),
+    ).toBeVisible();
+    expect(within(drawer).queryByText("Distribusi")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Identitas")).not.toBeInTheDocument();
+    expect(
+      within(
+        within(drawer).getByRole("region", { name: "Pengaturan cabang" }),
+      ).getByRole("button", { name: /^Tracking Meta/ }),
+    ).toBeVisible();
+
+    fireEvent.click(within(drawer).getByRole("button", { name: /^FAQ/ }));
+    expect(screen.getByRole("heading", { name: "Atur FAQ" })).toBeVisible();
+    expect(screen.getByText("Daftar FAQ cabang")).toBeVisible();
+    expect(within(drawer).queryByText(/draft/i)).not.toBeInTheDocument();
   });
 
   it("shows only the selected block's data manager", () => {
@@ -924,6 +999,7 @@ describe("BranchPageBuilder", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Semua data halaman" }));
+    fireEvent.click(screen.getByRole("button", { name: /^CTA WhatsApp/ }));
     fireEvent.click(
       screen.getByRole("button", { name: "Tambahkan Cincin ke kanvas" }),
     );
@@ -1046,6 +1122,7 @@ describe("BranchPageBuilder", () => {
         "CTA saat ini: Cincin. Ubah jika form ditujukan ke CTA lain.",
       ),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Tampilan" }));
     expect(screen.getByLabelText("Tampilkan judul form")).toBeChecked();
     expect(screen.getByLabelText("Tampilkan deskripsi")).toBeChecked();
 
@@ -1124,9 +1201,7 @@ describe("BranchPageBuilder", () => {
 
     addFromLibrary("Form");
     expect(screen.queryByLabelText("Tujuan data")).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
-    );
+    openFormConfiguration();
 
     const dialog = screen.getByRole("dialog", { name: "Konfigurasi Form" });
     expect(
@@ -1185,9 +1260,7 @@ describe("BranchPageBuilder", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
-    );
+    openFormConfiguration();
     const reopenedDialog = screen.getByRole("dialog", {
       name: "Konfigurasi Form",
     });
@@ -1245,9 +1318,7 @@ describe("BranchPageBuilder", () => {
       />,
     );
     addFromLibrary("Form");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
-    );
+    openFormConfiguration();
     let dialog = screen.getByRole("dialog", { name: "Konfigurasi Form" });
     expect(
       within(dialog).getByLabelText(
@@ -1261,9 +1332,7 @@ describe("BranchPageBuilder", () => {
       within(dialog).getByRole("button", { name: "Tutup dialog" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Batalkan" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
-    );
+    openFormConfiguration();
     dialog = screen.getByRole("dialog", { name: "Konfigurasi Form" });
     expect(within(dialog).getByLabelText("Sumber Meta Form")).toHaveValue(
       "inherit",
@@ -1312,9 +1381,7 @@ describe("BranchPageBuilder", () => {
     );
 
     addFromLibrary("Form");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Atur konfigurasi Form" }),
-    );
+    openFormConfiguration();
     const dialog = screen.getByRole("dialog", { name: "Konfigurasi Form" });
     fireEvent.change(within(dialog).getByLabelText("Tujuan data"), {
       target: { value: "google_sheets" },
@@ -1495,11 +1562,17 @@ describe("BranchPageBuilder", () => {
     expect(
       within(style).getByRole("button", { name: "Paragraf" }),
     ).toHaveAttribute("aria-pressed", "true");
+    openInspectorTab("Tampilan");
     expect(screen.getByLabelText("Ukuran teks")).toBeVisible();
+    openInspectorTab("Isi");
 
-    fireEvent.click(within(style).getByRole("button", { name: "Judul" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Gaya teks" })).getByRole(
+        "button",
+        { name: "Judul" },
+      ),
+    );
 
-    expect(screen.queryByLabelText("Ukuran teks")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Level judul")).not.toBeInTheDocument();
     await waitFor(
       () =>
@@ -1525,8 +1598,9 @@ describe("BranchPageBuilder", () => {
         { name: "Paragraf" },
       ),
     );
-    expect(screen.getByLabelText("Ukuran teks")).toBeVisible();
     expect(screen.queryByRole("button", { name: "HTML kustom" })).toBeNull();
+    openInspectorTab("Tampilan");
+    expect(screen.getByLabelText("Ukuran teks")).toBeVisible();
   });
 
   it("offers width only to return a legacy half-width block to full width", () => {
@@ -1564,6 +1638,242 @@ describe("BranchPageBuilder", () => {
     });
 
     expect(screen.queryByLabelText(/Lebar/)).not.toBeInTheDocument();
+  });
+
+  it("edits a WhatsApp button's content in place and its look in the Tampilan tab", async () => {
+    actions.savePageBuilder.mockResolvedValue({ ok: true, message: "" });
+    const assignmentId = "7a16a3d0-89d1-4f91-b982-b0a1dcf6a4d4";
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "7b16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "product_cta",
+            assignmentId,
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [],
+          products: [
+            {
+              id: "product-1",
+              name: "Cincin",
+              assignment: { id: assignmentId },
+            },
+          ],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        blockEditors={{
+          products: { [assignmentId]: <p>Form tombol Cincin</p> },
+        }}
+        preview={null}
+      />,
+    );
+
+    expect(screen.getByRole("tab", { name: "Isi" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("Form tombol Cincin")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tampilan" }));
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).queryByText("Form tombol Cincin")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Garis" }));
+    fireEvent.click(within(panel).getByLabelText("Tampilkan deskripsi"));
+    fireEvent.click(within(panel).getByRole("button", { name: "Kiri" }));
+
+    await waitFor(
+      () =>
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
+          "branch-1",
+          [
+            expect.objectContaining({
+              buttonStyle: "outline",
+              showDescription: false,
+              textAlign: "left",
+            }),
+          ],
+          null,
+        ),
+      { timeout: 1_500 },
+    );
+  });
+
+  it("shows each block's chosen look on the edit canvas", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "7c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "gallery",
+            width: "full",
+            isVisible: true,
+            appearance: { galleryLayout: "grid", galleryInitialCount: 4 },
+          },
+          {
+            id: "8c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "faq",
+            width: "full",
+            isVisible: true,
+            appearance: { faqStyle: "line", faqOpenFirst: true },
+          },
+          {
+            id: "9c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "footer",
+            width: "full",
+            isVisible: true,
+          },
+          {
+            id: "ac16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "image",
+            path: "branches/branch-1/cincin.webp",
+            alt: "Cincin emas",
+            caption: "Koleksi cincin kawin",
+            aspectRatio: "1:1",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [
+            { sectionKey: "gallery", label: "Galeri Produk" },
+            { sectionKey: "faq", label: "FAQ" },
+            { sectionKey: "footer", label: "Footer" },
+          ],
+          products: [],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: /^Galeri Produk.*Grid · 4 foto awal/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: /^FAQ.*Garis · pertanyaan pertama terbuka/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: /^Footer.*Kiri-kanan · tautan privasi tampil/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Rasio 1:1.*Koleksi cincin kawin/ }),
+    ).toBeVisible();
+  });
+
+  it("sets a data section's own look without leaving the builder", async () => {
+    actions.savePageBuilder.mockResolvedValue({ ok: true, message: "" });
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "7c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "gallery",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [{ sectionKey: "gallery", label: "Galeri Produk" }],
+          products: [],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tampilan" }));
+    const panel = screen.getByRole("tabpanel");
+    fireEvent.click(within(panel).getByRole("button", { name: "Grid" }));
+    fireEvent.change(
+      within(panel).getByLabelText("Foto yang langsung tampil"),
+      {
+        target: { value: "4" },
+      },
+    );
+    expect(within(panel).getByLabelText("Geser otomatis di HP")).toBeDisabled();
+
+    await waitFor(
+      () =>
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
+          "branch-1",
+          [
+            expect.objectContaining({
+              appearance: { galleryLayout: "grid", galleryInitialCount: 4 },
+            }),
+          ],
+          null,
+        ),
+      { timeout: 1_500 },
+    );
+  });
+
+  it("opens the profile and link content of a block right in its settings", () => {
+    const linkId = "7d16a3d0-89d1-4f91-b982-b0a1dcf6a4d4";
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "7e16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "brand_header",
+            width: "full",
+            isVisible: true,
+          },
+          {
+            id: "7f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "link",
+            linkId,
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [{ sectionKey: "brand_header", label: "Profil" }],
+          products: [],
+          links: [{ id: linkId, label: "Katalog" }],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        blockEditors={{
+          profile: <p>Form profil cabang</p>,
+          links: { [linkId]: <p>Form tautan Katalog</p> },
+        }}
+        preview={null}
+      />,
+    );
+
+    expect(screen.getByText("Form profil cabang")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Katalog/ }));
+    expect(screen.getByText("Form tautan Katalog")).toBeVisible();
+    expect(screen.queryByText("Form profil cabang")).toBeNull();
   });
 
   it("lets Marketing style a section title on its canvas block", async () => {
@@ -1604,6 +1914,7 @@ describe("BranchPageBuilder", () => {
     fireEvent.change(sectionTitle, {
       target: { value: "Tanya jawab" },
     });
+    openInspectorTab("Tampilan");
     fireEvent.change(screen.getByLabelText("Level judul bagian"), {
       target: { value: "h3" },
     });
@@ -1631,6 +1942,7 @@ describe("BranchPageBuilder", () => {
         ),
       { timeout: 1_500 },
     );
+    openInspectorTab("Isi");
     expect(screen.getByLabelText("Teks judul bagian")).toHaveValue(
       "Tanya jawab",
     );

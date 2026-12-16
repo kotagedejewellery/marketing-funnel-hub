@@ -352,7 +352,7 @@ function CreateBranchProductForm({ branchId }: { branchId: string }) {
   );
 }
 
-function BranchProductForm({
+export function BranchProductForm({
   branchId,
   product,
   canManageMeta,

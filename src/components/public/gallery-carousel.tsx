@@ -11,17 +11,20 @@ export function GalleryCarousel({
   children,
   className,
   itemCount,
+  autoplay = true,
   ...props
 }: {
   children: ReactNode;
   className: string;
   itemCount: number;
+  /** Advance on its own on phones; false keeps it still. */
+  autoplay?: boolean;
 } & ComponentPropsWithoutRef<"ul">) {
   const carouselRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     const carousel = carouselRef.current;
-    if (!carousel || itemCount < 2) return;
+    if (!carousel || itemCount < 2 || !autoplay) return;
 
     const media = window.matchMedia(
       "(max-width: 639px) and (prefers-reduced-motion: no-preference)",
@@ -95,7 +98,7 @@ export function GalleryCarousel({
       media.removeEventListener("change", onMediaChange);
       details?.removeEventListener("toggle", onDetailsToggle);
     };
-  }, [itemCount]);
+  }, [autoplay, itemCount]);
 
   return (
     <ul ref={carouselRef} className={className} {...props}>

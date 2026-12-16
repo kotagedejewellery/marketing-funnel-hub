@@ -1,9 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { PublicContent } from "@/modules/public-content/data";
 
-import { BuilderFreeBlock, BuilderSection } from "./builder-link-bio";
+import {
+  BuilderFreeBlock,
+  BuilderLinkBio,
+  BuilderSection,
+} from "./builder-link-bio";
 
 describe("BuilderFreeBlock", () => {
   it("renders an exact text size with its selected visual style", () => {
@@ -274,5 +278,273 @@ describe("BuilderFreeBlock", () => {
     );
 
     expect(screen.queryByRole("heading", { name: "Temukan kami" })).toBeNull();
+  });
+});
+
+const uuid = (n: number) => `${n}f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4`;
+const section = (sectionKey: string, publicTitle: string | null = null) => ({
+  sectionKey,
+  publicTitle,
+  spacingAfter: "normal",
+  showDivider: false,
+});
+const appearanceContent = {
+  mediaPublicBaseUrl: "https://example.com/media",
+  site: {
+    siteName: "KGJ Pusat",
+    headline: "Perhiasan perak",
+    introduction: null,
+    showProfileName: true,
+    showHeadline: true,
+    showIntroduction: true,
+    logoUrl: null,
+    privacyUrl: "https://example.com/privasi",
+  },
+  campaign: {
+    id: "campaign-1",
+    title: "Koleksi baru",
+    description: "Datang minggu ini.",
+    bannerUrl: "https://example.com/campaign.jpg",
+    targetUrl: null,
+  },
+  gallery: [1, 2, 3].map((n) => ({
+    id: `gallery-${n}`,
+    imageUrl: `https://example.com/g${n}.jpg`,
+    altText: `Foto ${n}`,
+    title: null,
+    description: null,
+  })),
+  reviews: {
+    sourceUrl: "https://maps.google.com/maps/place/KGJ",
+    items: [1, 2].map((n) => ({
+      id: `review-${n}`,
+      reviewerName: `Pengulas ${n}`,
+      reviewerPhotoUrl: null,
+      reviewerReviewCount: 1,
+      rating: 5,
+      relativeTime: "6 hari lalu",
+      reviewText: `Ulasan ${n}`,
+    })),
+  },
+  products: [
+    {
+      id: "product-1",
+      assignmentId: uuid(1),
+      name: "Cincin perak",
+      slug: "cincin-perak",
+      description: "Perak 925.",
+      branches: [
+        {
+          id: "branch-1",
+          name: "Pusat",
+          slug: "pusat",
+          ctaLabel: "Hubungi via WhatsApp",
+          whatsappUrl: "https://wa.me/628123456789?text=Halo",
+          metaEventName: null,
+        },
+      ],
+    },
+  ],
+  links: [
+    {
+      id: uuid(2),
+      label: "Katalog",
+      url: "https://example.com/katalog",
+      linkType: "cta",
+      platform: null,
+      iconKey: null,
+      buttonStyle: "primary",
+      metaEventName: null,
+    },
+  ],
+  faqs: [1, 2].map((n) => ({
+    id: `faq-${n}`,
+    question: `Pertanyaan ${n}`,
+    answer: `Jawaban ${n}`,
+  })),
+  tracking: { pixelId: null, whatsappCtaMetaEvent: null },
+  sections: [
+    section("profile_logo"),
+    section("brand_header"),
+    section("campaign_banner"),
+    section("gallery", "Galeri"),
+    section("google_reviews", "Ulasan"),
+    section("faq", "FAQ"),
+    section("footer"),
+  ],
+  blocks: [],
+  pageBranch: { id: "branch-1", name: "Pusat", slug: "pusat" },
+  builderBlocks: null,
+} as unknown as PublicContent;
+
+function renderBuilderPage(blocks: unknown[]) {
+  return render(
+    <BuilderLinkBio
+      content={{
+        ...appearanceContent,
+        builderBlocks: blocks.map((block, index) => ({
+          id: uuid(index + 3),
+          width: "full",
+          isVisible: true,
+          ...(block as object),
+        })),
+      }}
+      trackingContext={null}
+      preview
+    />,
+  );
+}
+
+describe("Builder block appearance", () => {
+  it("styles WhatsApp buttons, links, and headings from their block settings", () => {
+    renderBuilderPage([
+      {
+        type: "heading",
+        text: "Koleksi",
+        level: "h2",
+        fontSize: 40,
+        lineHeight: 1.2,
+      },
+      {
+        type: "product_cta",
+        assignmentId: uuid(1),
+        buttonStyle: "outline",
+        showDescription: false,
+        textAlign: "left",
+      },
+      {
+        type: "link",
+        linkId: uuid(2),
+        buttonStyle: "card",
+        textAlign: "center",
+      },
+    ]);
+
+    expect(screen.getByRole("heading", { name: "Koleksi" })).toHaveStyle({
+      fontSize: "40px",
+      lineHeight: "1.2",
+    });
+    const whatsapp = screen.getByRole("link", {
+      name: /Hubungi via WhatsApp, WhatsApp Pusat/,
+    });
+    expect(whatsapp).toHaveClass("border-foreground");
+    expect(whatsapp).toHaveAttribute(
+      "href",
+      "https://wa.me/628123456789?text=Halo",
+    );
+    expect(whatsapp).toHaveAttribute("data-track", "whatsapp");
+    expect(screen.queryByText("Perak 925.")).not.toBeInTheDocument();
+    expect(screen.getByText("Cincin perak").parentElement).toHaveClass(
+      "text-left",
+    );
+    const link = screen.getByRole("link", { name: "Katalog" });
+    expect(link).toHaveClass("bg-card");
+    expect(link).toHaveAttribute("data-track", "link");
+    expect(screen.getByText("Katalog")).toHaveClass("text-center");
+  });
+
+  it("frames an image with its ratio, corners, and caption", () => {
+    renderBuilderPage([
+      {
+        type: "image",
+        path: `builder/${uuid(1)}/${uuid(2)}.webp`,
+        alt: "Etalase",
+        caption: "Etalase cabang pusat",
+        aspectRatio: "16:9",
+        corner: "square",
+      },
+    ]);
+
+    expect(screen.getByRole("img", { name: "Etalase" })).toHaveClass(
+      "aspect-video",
+      "rounded-none",
+    );
+    expect(screen.getByText("Etalase cabang pusat").tagName).toBe("FIGCAPTION");
+  });
+
+  it("applies each data section's own appearance settings", () => {
+    renderBuilderPage([
+      {
+        type: "section",
+        sectionKey: "profile_logo",
+        appearance: { logoSize: "lg", logoShape: "rounded" },
+      },
+      {
+        type: "section",
+        sectionKey: "brand_header",
+        appearance: { nameSize: "lg", textAlign: "left" },
+      },
+      {
+        type: "section",
+        sectionKey: "campaign_banner",
+        appearance: { showTitle: false, imageRatio: "1:1" },
+      },
+      {
+        type: "section",
+        sectionKey: "gallery",
+        appearance: { galleryLayout: "grid", galleryInitialCount: 2 },
+      },
+      {
+        type: "section",
+        sectionKey: "google_reviews",
+        appearance: { reviewLimit: 1 },
+      },
+      {
+        type: "section",
+        sectionKey: "faq",
+        appearance: { faqStyle: "line", faqOpenFirst: true },
+      },
+      {
+        type: "section",
+        sectionKey: "footer",
+        appearance: { footerLayout: "center", showPrivacyLink: false },
+      },
+    ]);
+
+    expect(screen.getByText("KJ")).toHaveClass("size-32", "rounded-2xl");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass("text-4xl");
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveClass(
+      "text-left",
+    );
+    expect(screen.queryByText("Koleksi baru")).not.toBeInTheDocument();
+    expect(screen.getByText("Datang minggu ini.")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Koleksi baru" })).toHaveClass(
+      "aspect-square",
+    );
+    const gallery = screen.getByRole("list", { name: "Galeri produk" });
+    expect(gallery).toHaveClass("grid");
+    expect(within(gallery).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("Lihat semua koleksi (3)")).toBeInTheDocument();
+    expect(screen.getByText("Ulasan 1")).toBeInTheDocument();
+    expect(screen.queryByText("Ulasan 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Pertanyaan 1").closest("details")).toHaveAttribute(
+      "open",
+    );
+    expect(
+      screen.getByText("Pertanyaan 2").closest("details"),
+    ).not.toHaveAttribute("open");
+    expect(screen.getByText("Pertanyaan 1").closest("div")).not.toHaveClass(
+      "bg-card",
+    );
+    expect(screen.getByRole("contentinfo")).toHaveClass("justify-center");
+    expect(
+      screen.queryByRole("link", { name: "Privasi" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the established look when a block has no appearance settings", () => {
+    renderBuilderPage([
+      { type: "product_cta", assignmentId: uuid(1) },
+      { type: "section", sectionKey: "profile_logo" },
+      { type: "section", sectionKey: "footer" },
+    ]);
+
+    expect(
+      screen.getByRole("link", { name: /Hubungi via WhatsApp/ }),
+    ).toHaveClass("bg-[#0e0d0d]");
+    expect(screen.getByText("Perak 925.")).toBeVisible();
+    expect(screen.getByText("KJ")).toHaveClass("size-24", "rounded-full");
+    expect(screen.getByRole("contentinfo")).toHaveClass("justify-between");
+    expect(screen.getByRole("link", { name: "Privasi" })).toBeVisible();
   });
 });

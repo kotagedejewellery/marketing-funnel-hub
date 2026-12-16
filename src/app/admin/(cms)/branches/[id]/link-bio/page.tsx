@@ -3,11 +3,16 @@ import { BranchForm } from "@/components/admin/branch-form";
 import { BranchMetaTrackingManager } from "@/components/admin/branch-meta-tracking-manager";
 import { BranchPageBuilder } from "@/components/admin/branch-page-builder";
 import { BranchPageForm } from "@/components/admin/branch-page-form";
-import { BranchProductManager } from "@/components/admin/branch-product-manager";
+import {
+  BranchProductForm,
+  BranchProductManager,
+} from "@/components/admin/branch-product-manager";
+import { CampaignForm } from "@/components/admin/campaign-form";
 import { FaqManager } from "@/components/admin/faq-manager";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { GalleryManager } from "@/components/admin/gallery-manager";
 import { GoogleReviewManager } from "@/components/admin/google-review-manager";
+import { LinkForm } from "@/components/admin/link-form";
 import { MediaUploadField } from "@/components/admin/media-upload-field";
 import {
   PageCampaigns,
@@ -21,6 +26,37 @@ import { getBranchPageSettings } from "@/modules/admin/branches/page-data";
 import { getPageSourceSummary } from "@/modules/admin/branches/page-source-summary";
 import { getBranchMetaTrackingSecretsForTechnicalAdmin } from "@/modules/admin/tracking/branch-meta-secrets";
 import { publicAssetUrl } from "@/modules/public-content/links";
+// The campaign the public page shows now, ordered as public-content orders it.
+function pickLiveCampaign<
+  T extends {
+    id: string;
+    isActive: boolean;
+    sortOrder: number;
+    activeFrom: Date | null;
+    activeUntil: Date | null;
+    createdAt: Date;
+  },
+>(rows: T[], now: Date) {
+  const at = now.getTime();
+  return (
+    rows
+      .filter(
+        (row) =>
+          row.isActive &&
+          (!row.activeFrom || row.activeFrom.getTime() <= at) &&
+          (!row.activeUntil || row.activeUntil.getTime() >= at),
+      )
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder ||
+          (b.activeFrom?.getTime() ?? -Infinity) -
+            (a.activeFrom?.getTime() ?? -Infinity) ||
+          b.createdAt.getTime() - a.createdAt.getTime() ||
+          a.id.localeCompare(b.id),
+      )[0] ?? null
+  );
+}
+
 export default async function BranchLinkBioPage({
   params,
   searchParams,
@@ -61,6 +97,16 @@ export default async function BranchLinkBioPage({
     (product) => product.isActive && product.assignment?.isActive,
   );
   const activeLinks = links.filter((link) => link.isActive);
+  const liveCampaign = pickLiveCampaign(campaigns, new Date());
+  const logoField = (
+    <MediaUploadField
+      entityType="branch"
+      entityId={branch.id}
+      label={`Logo profil ${branch.name}`}
+      previewUrl={assetUrl(branch.logoPath)}
+      templateLogoUrl={assetUrl(templateLogoPath)}
+    />
+  );
   return (
     <div>
       <BranchPageBuilder
@@ -173,14 +219,7 @@ export default async function BranchLinkBioPage({
               {" "}
               <div className="space-y-6">
                 {" "}
-                <BranchPageForm branch={branch} />{" "}
-                <MediaUploadField
-                  entityType="branch"
-                  entityId={branch.id}
-                  label={`Logo profil ${branch.name}`}
-                  previewUrl={assetUrl(branch.logoPath)}
-                  templateLogoUrl={assetUrl(templateLogoPath)}
-                />{" "}
+                <BranchPageForm branch={branch} /> {logoField}{" "}
               </div>{" "}
             </FormDialog>
           ),
@@ -304,6 +343,56 @@ export default async function BranchLinkBioPage({
               />{" "}
             </FormDialog>
           ),
+        }}
+        blockEditors={{
+          products: Object.fromEntries(
+            products.flatMap((product) =>
+              product.assignment
+                ? [
+                    [
+                      product.assignment.id,
+                      <BranchProductForm
+                        key={JSON.stringify(product)}
+                        branchId={branch.id}
+                        product={product}
+                        canManageMeta={isTechnicalAdmin}
+                      />,
+                    ],
+                  ]
+                : [],
+            ),
+          ),
+          links: Object.fromEntries(
+            links.map((link) => [
+              link.id,
+              <LinkForm
+                key={JSON.stringify(link)}
+                link={link}
+                branchId={branch.id}
+                canManageMeta={isTechnicalAdmin}
+                stayOnPage
+              />,
+            ]),
+          ),
+          profile: (
+            <BranchPageForm key={JSON.stringify(branch)} branch={branch} />
+          ),
+          logo: logoField,
+          campaign: liveCampaign ? (
+            <div className="space-y-5">
+              <CampaignForm
+                key={JSON.stringify(liveCampaign)}
+                campaign={liveCampaign}
+                stayOnPage
+              />
+              <MediaUploadField
+                entityType="campaign"
+                entityId={liveCampaign.id}
+                label={`Banner ${liveCampaign.name}`}
+                previewUrl={assetUrl(liveCampaign.bannerPath)}
+              />
+            </div>
+          ) : undefined,
         }}
         preview={
           <PagePreview pageId={branch.id} title={branch.name} embedded />
