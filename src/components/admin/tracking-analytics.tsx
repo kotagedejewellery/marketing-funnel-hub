@@ -301,7 +301,7 @@ function Overview({ analytics }: { analytics: TrackingAnalytics }) {
         <TrendChart trend={analytics.trend} />
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(20rem,0.7fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(20rem,0.7fr)]">
         <PerformanceTable analytics={analytics} />
         <AttributionPanels analytics={analytics} />
       </div>
@@ -347,9 +347,10 @@ function TrendChart({ trend }: { trend: TrackingAnalytics["trend"] }) {
   );
 
   return (
-    <div className="mt-8 overflow-x-auto pb-2">
+    // Reversed flex makes a narrow screen open the scroll at the latest day.
+    <div className="mt-8 flex flex-row-reverse overflow-x-auto pb-2">
       <div
-        className="grid min-w-[40rem] grid-flow-col auto-cols-fr gap-2"
+        className="grid w-full min-w-[40rem] shrink-0 grid-flow-col auto-cols-fr gap-2"
         role="img"
         aria-label="Grafik tren event harian"
       >
@@ -431,7 +432,7 @@ function PerformanceTable({ analytics }: { analytics: TrackingAnalytics }) {
           {analytics.branchPerformance.map((branch) => (
             <li
               key={branch.id}
-              className="grid grid-cols-[minmax(8rem,1.4fr)_repeat(3,minmax(3.75rem,0.6fr))] gap-3 py-4 text-sm tabular-nums"
+              className={`grid ${performanceColumns} gap-3 py-4 text-sm tabular-nums`}
             >
               <span className="min-w-0 break-words font-semibold">
                 {branch.name}
@@ -454,7 +455,7 @@ function PerformanceTable({ analytics }: { analytics: TrackingAnalytics }) {
           {analytics.products.map((product) => (
             <li
               key={product.name}
-              className="grid grid-cols-[minmax(9rem,1fr)_7rem] gap-3 py-4 text-sm tabular-nums"
+              className={`grid ${productColumns} gap-3 py-4 text-sm tabular-nums`}
             >
               <span className="break-words font-semibold">{product.name}</span>
               <span>{count(product.Contact)}</span>
@@ -466,6 +467,12 @@ function PerformanceTable({ analytics }: { analytics: TrackingAnalytics }) {
   );
 }
 
+// Narrow phones get smaller column minimums so the table fits its card.
+const performanceColumns =
+  "grid-cols-[minmax(5.5rem,1.4fr)_repeat(3,minmax(2.75rem,0.6fr))] sm:grid-cols-[minmax(8rem,1.4fr)_repeat(3,minmax(3.75rem,0.6fr))]";
+const productColumns =
+  "grid-cols-[minmax(0,1fr)_5.5rem] sm:grid-cols-[minmax(9rem,1fr)_7rem]";
+
 function TableHeading({
   columns,
   compact = false,
@@ -475,7 +482,7 @@ function TableHeading({
 }) {
   return (
     <div
-      className={`mt-6 grid gap-3 border-y border-border bg-secondary px-3 py-3 text-sm font-semibold text-muted-foreground ${compact ? "grid-cols-[minmax(9rem,1fr)_7rem]" : "grid-cols-[minmax(8rem,1.4fr)_repeat(3,minmax(3.75rem,0.6fr))]"}`}
+      className={`mt-6 grid gap-3 border-y border-border bg-secondary px-3 py-3 text-sm font-semibold text-muted-foreground ${compact ? productColumns : performanceColumns}`}
     >
       {columns.map((column) => (
         <span key={column}>{column}</span>
@@ -494,7 +501,7 @@ function EmptyTable({ copy }: { copy: string }) {
 
 function AttributionPanels({ analytics }: { analytics: TrackingAnalytics }) {
   return (
-    <div className="grid content-start gap-6 sm:grid-cols-2 xl:grid-cols-1">
+    <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 sm:grid-cols-2 xl:grid-cols-1">
       <Ranking
         title="Sumber kunjungan"
         description="Per sesi kunjungan, menurut utm_source pada tautan."

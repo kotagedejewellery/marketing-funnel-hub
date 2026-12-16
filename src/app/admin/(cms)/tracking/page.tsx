@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { TrackingAnalyticsDashboard } from "@/components/admin/tracking-analytics";
 import { getTrackingAnalytics } from "@/modules/admin/tracking/data";
 import { parseTrackingAnalyticsFilters } from "@/modules/admin/tracking/validation";
+
+export const metadata: Metadata = { title: "Analytics" };
 
 export default async function TrackingAnalyticsPage({
   searchParams,

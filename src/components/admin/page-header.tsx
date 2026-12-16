@@ -26,7 +26,7 @@ export function PageHeader({
                 <li key={item.href} className="flex items-center gap-1.5">
                   <Link
                     href={item.href}
-                    className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="inline-flex min-h-6 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     {item.label}
                   </Link>

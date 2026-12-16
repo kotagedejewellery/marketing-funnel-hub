@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SignOutButton } from "@/components/admin/sign-out-button";
 
 // Reached only from requireTechnicalAdmin(): the visitor is a signed-in admin
 // whose role does not include technical pages.
+export const metadata: Metadata = { title: "Akses ditolak" };
+
 export default function AdminDeniedPage() {
   return (
     <main className="kgj-admin flex min-h-dvh items-center justify-center px-5 py-12 text-foreground">

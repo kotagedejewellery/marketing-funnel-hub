@@ -32,7 +32,7 @@ import {
   products,
 } from "@/lib/db/schema";
 
-import { deactivateBranch, deleteBranch } from "./actions";
+import { deactivateBranch, deleteBranch, saveBranch } from "./actions";
 import { getAllBranches } from "./data";
 
 type Fixture = {
@@ -189,6 +189,50 @@ beforeEach(async () => {
 afterEach(async () => {
   await clearFixture(fixture);
   fixture = null;
+});
+
+describe("branch creation", () => {
+  it("marks a new page so its builder starts without list-title blocks", async () => {
+    const db = getDatabase();
+    const slug = `create-test-${randomUUID().slice(0, 8)}`;
+    await db.insert(adminProfiles).values({
+      id: adminId,
+      email: `create-test-${adminId}@example.test`,
+      role: "admin",
+    });
+    const formData = new FormData();
+    formData.set("id", "");
+    formData.set("name", "Cabang uji baru");
+    formData.set("slug", slug);
+    formData.set("whatsappNumber", "628123456789");
+    formData.set("ctaLabel", "");
+    formData.set("sortOrder", "0");
+
+    await saveBranch({ message: "", errors: {} }, formData);
+
+    const [created] = await db
+      .select({ id: branches.id })
+      .from(branches)
+      .where(eq(branches.slug, slug));
+    if (!created) {
+      await db.delete(adminProfiles).where(eq(adminProfiles.id, adminId));
+    }
+    expect(created).toBeTruthy();
+    fixture = { branchId: created.id, productId: randomUUID(), slug };
+    const [layout] = await db
+      .select({
+        draftBlocks: branchPageBuilderLayouts.draftBlocks,
+        publishedBlocks: branchPageBuilderLayouts.publishedBlocks,
+        isPublished: branchPageBuilderLayouts.isPublished,
+      })
+      .from(branchPageBuilderLayouts)
+      .where(eq(branchPageBuilderLayouts.branchId, created.id));
+    expect(layout).toEqual({
+      draftBlocks: [],
+      publishedBlocks: [],
+      isPublished: false,
+    });
+  });
 });
 
 describe("branch deletion and deactivation", () => {

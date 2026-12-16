@@ -7,11 +7,26 @@ const profileVisibilitySchema = z
   .optional()
   .transform((value) => value === "on");
 
-export const settingsSchema = z.object({
+// Standar & Template KGJ has two dialogs. Live settings reach every Link Bio
+// at once; template values are only copied when a branch or WhatsApp button
+// is created. Each dialog saves its own fields and never the other group.
+export const liveSettingsSchema = z.object({
   defaultLinkBioBranchId: z
     .union([z.uuid(), z.literal("")])
     .optional()
     .transform((value) => value || null),
+  privacyUrl: z
+    .string()
+    .trim()
+    .max(2048)
+    .transform((value) => value || null)
+    .refine(
+      (value) => !value || isAllowedPublicUrl(value),
+      "Gunakan URL HTTPS yang valid.",
+    ),
+});
+
+export const templateSettingsSchema = z.object({
   siteName: z.string().trim().min(1, "Nama situs wajib diisi.").max(120),
   showProfileName: profileVisibilitySchema,
   showHeadline: profileVisibilitySchema,
@@ -26,15 +41,6 @@ export const settingsSchema = z.object({
     .trim()
     .max(1000)
     .transform((value) => value || null),
-  privacyUrl: z
-    .string()
-    .trim()
-    .max(2048)
-    .transform((value) => value || null)
-    .refine(
-      (value) => !value || isAllowedPublicUrl(value),
-      "Gunakan URL HTTPS yang valid.",
-    ),
   defaultWhatsappMessage: z
     .string()
     .trim()
@@ -49,6 +55,18 @@ export const settingsSchema = z.object({
     ),
   defaultCtaLabel: z.string().trim().min(1, "Label CTA wajib diisi.").max(80),
 });
+
+export const settingsSchema = liveSettingsSchema.extend(
+  templateSettingsSchema.shape,
+);
+
+export type SettingsScope = "live" | "template";
+
+export function settingsSchemaFor(scope: unknown) {
+  if (scope === "live") return liveSettingsSchema;
+  if (scope === "template") return templateSettingsSchema;
+  return null;
+}
 
 export const sectionActionSchema = z.object({
   id: z.uuid(),

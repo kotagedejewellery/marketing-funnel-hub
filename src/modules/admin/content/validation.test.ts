@@ -1,8 +1,54 @@
 import { describe, expect, it } from "vitest";
 
-import { sectionActionSchema, settingsSchema } from "./validation";
+import {
+  sectionActionSchema,
+  settingsSchema,
+  settingsSchemaFor,
+} from "./validation";
 
 describe("admin content input", () => {
+  it("saves only the live settings from the all-pages dialog", () => {
+    const result = settingsSchemaFor("live")?.safeParse({
+      defaultLinkBioBranchId: "a8e65e40-7a0a-4b5e-9f57-0a23c2f9c013",
+      privacyUrl: "https://kotagedejewellery.com/privasi",
+      siteName: "Tidak ikut",
+    });
+
+    expect(result?.success).toBe(true);
+    expect(result?.data).toEqual({
+      defaultLinkBioBranchId: "a8e65e40-7a0a-4b5e-9f57-0a23c2f9c013",
+      privacyUrl: "https://kotagedejewellery.com/privasi",
+    });
+  });
+
+  it("saves only the template from the new-page dialog", () => {
+    const result = settingsSchemaFor("template")?.safeParse({
+      siteName: "KGJ",
+      headline: "",
+      introduction: "",
+      defaultWhatsappMessage: "Halo {product}",
+      defaultCtaLabel: "Hubungi kami",
+      privacyUrl: "",
+      defaultLinkBioBranchId: "",
+    });
+
+    expect(result?.success).toBe(true);
+    expect(Object.keys(result?.data ?? {}).sort()).toEqual([
+      "defaultCtaLabel",
+      "defaultWhatsappMessage",
+      "headline",
+      "introduction",
+      "showHeadline",
+      "showIntroduction",
+      "showProfileName",
+      "siteName",
+    ]);
+  });
+
+  it("rejects an unknown settings scope", () => {
+    expect(settingsSchemaFor("everything")).toBeNull();
+  });
+
   it("accepts a settings message with supported WhatsApp variables", () => {
     const result = settingsSchema.safeParse({
       siteName: "KGJ",

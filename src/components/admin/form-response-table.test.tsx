@@ -340,6 +340,39 @@ describe("FormResponseTable", () => {
     );
   });
 
+  it("folds the filters behind one button that names the active filters", () => {
+    render(
+      <FormResponseTable
+        filters={{
+          branchId: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+          formId: null,
+          productBranchId: null,
+          start: null,
+          end: null,
+          whatsappStatus: null,
+          page: 1,
+        }}
+        total={0}
+        summary={{ submitted: 0, continued: 0 }}
+        pageCount={1}
+        rows={[]}
+        branches={[
+          { id: "3f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4", name: "KGJ Pusat" },
+        ]}
+        forms={[]}
+        products={[]}
+        filterError={false}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", {
+      name: "Ubah filter: Cabang KGJ Pusat",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("explains an empty contact search instead of suggesting filters", async () => {
     global.fetch = vi
       .fn()
@@ -378,7 +411,9 @@ describe("FormResponseTable", () => {
         name: "Tidak ada respons dengan kontak ini",
       }),
     ).toBeVisible();
-    expect(screen.queryByText(/Ubah filter/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Ubah filter atau tunggu/),
+    ).not.toBeInTheDocument();
   });
 
   it("tells the admin to sign in again when the session has ended", async () => {

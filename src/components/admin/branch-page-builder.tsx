@@ -246,6 +246,14 @@ export function BranchPageBuilder({
   const sourceDataTriggerRef = useRef<HTMLButtonElement | null>(null);
   const canvasBlockRefs = useRef(new Map<string, HTMLLIElement>());
   const inspectorHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Below xl the settings sit under the whole canvas, so picking a block
+  // moves the user to its settings; "Kembali ke kanvas" returns them.
+  function selectCanvasBlock(id: string) {
+    setSelectedId(id);
+    if (!window.matchMedia?.("(max-width: 1279.98px)").matches) return;
+    inspectorHeadingRef.current?.scrollIntoView?.({ block: "start" });
+    inspectorHeadingRef.current?.focus({ preventScroll: true });
+  }
   const restoreSourceDataFocusRef = useRef(false);
   const selected = blocks.find((block) => block.id === selectedId) ?? null;
   const selectedDataContext = selected
@@ -534,7 +542,20 @@ export function BranchPageBuilder({
         return existing.id;
       }
     }
-    commitBlocks((current) => [...current, next]);
+    commitBlocks((current) => {
+      const footerIndex =
+        next.type === "section" && next.sectionKey === "footer"
+          ? -1
+          : current.findIndex(
+              (item) => item.type === "section" && item.sectionKey === "footer",
+            );
+      if (footerIndex < 0) return [...current, next];
+      return [
+        ...current.slice(0, footerIndex),
+        next,
+        ...current.slice(footerIndex),
+      ];
+    });
     setSelectedId(next.id);
     setRemovedBlock(null);
     setMessage(`${label(next, catalog)} ditambahkan ke kanvas.`);
@@ -916,7 +937,7 @@ export function BranchPageBuilder({
 
   return (
     <section
-      className="overflow-hidden rounded-2xl border border-border bg-card"
+      className="overflow-clip rounded-2xl border border-border bg-card"
       aria-labelledby="builder-title"
     >
       <header className="border-b border-border bg-card px-5 py-5 sm:px-7">
@@ -1046,7 +1067,7 @@ export function BranchPageBuilder({
                   href="/admin/settings"
                   className="font-semibold underline underline-offset-4"
                 >
-                  Pengaturan situs
+                  Standar &amp; Template KGJ
                 </Link>{" "}
                 sebelum halaman digunakan secara publik.
               </p>
@@ -1152,7 +1173,7 @@ export function BranchPageBuilder({
                       if (Number.isInteger(from)) move(from, index);
                       setDragOverIndex(null);
                     }}
-                    className={`rounded-2xl border bg-card p-3 transition-[border-color,background-color] hover:border-[var(--kgj-accent)] focus-within:border-[var(--kgj-accent)] ${
+                    className={`scroll-mt-20 rounded-2xl border bg-card p-3 transition-[border-color,background-color] lg:scroll-mt-4 hover:border-[var(--kgj-accent)] focus-within:border-[var(--kgj-accent)] ${
                       selectedId === block.id
                         ? "border-[var(--kgj-accent)] ring-2 ring-[var(--kgj-accent-soft)]"
                         : block.isVisible
@@ -1198,7 +1219,7 @@ export function BranchPageBuilder({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSelectedId(block.id)}
+                        onClick={() => selectCanvasBlock(block.id)}
                         className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
                       >
                         <span className="block text-xs font-bold text-muted-foreground">
@@ -1314,433 +1335,444 @@ export function BranchPageBuilder({
         </div>
 
         <aside className="border-t border-border bg-card p-5 xl:border-t-0 xl:border-l">
-          <h2
-            ref={inspectorHeadingRef}
-            tabIndex={-1}
-            className="font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            Pengaturan blok
-          </h2>
-          {selected ? (
-            <div className="mt-4 space-y-4 text-sm">
-              <p className="text-xs font-semibold text-muted-foreground">
-                Sedang mengatur: {label(selected, catalog)}
-              </p>
-              <fieldset className="space-y-3 border-b border-border pb-4">
-                <legend className="font-semibold">Visibilitas blok</legend>
-                <label className="flex min-h-11 items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={selected.isVisible}
-                    onChange={(event) =>
-                      update({ isVisible: event.target.checked })
+          <div className="xl:sticky xl:top-4 xl:-mx-2 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-2">
+            <h2
+              ref={inspectorHeadingRef}
+              tabIndex={-1}
+              className="scroll-mt-20 font-semibold lg:scroll-mt-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              Pengaturan blok
+            </h2>
+            {selected ? (
+              <div className="mt-4 space-y-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Sedang mengatur: {label(selected, catalog)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCanvasFocusId(selected.id)}
+                    className="min-h-11 rounded-full px-1 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 xl:hidden"
+                  >
+                    Kembali ke kanvas
+                  </button>
+                </div>
+                <fieldset className="space-y-3 border-b border-border pb-4">
+                  <legend className="font-semibold">Visibilitas blok</legend>
+                  <label className="flex min-h-11 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={selected.isVisible}
+                      onChange={(event) =>
+                        update({ isVisible: event.target.checked })
+                      }
+                    />
+                    Tampilkan blok
+                  </label>
+                  {selected.width === "half" && (
+                    <label className="block">
+                      Lebar blok lama
+                      <select
+                        value={selected.width}
+                        onChange={(event) =>
+                          update({
+                            width: event.target.value as "full" | "half",
+                          })
+                        }
+                        className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
+                      >
+                        <option value="full">Penuh</option>
+                        <option value="half">Setengah</option>
+                      </select>
+                      <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                        Blok baru selalu selebar halaman. Pilih Penuh agar blok
+                        ini mengikuti susunan yang sama.
+                      </span>
+                    </label>
+                  )}
+                </fieldset>
+                {inspectorTabs.length > 1 && (
+                  <InspectorTabBar
+                    blockId={selected.id}
+                    tabs={inspectorTabs}
+                    active={activeInspectorTab}
+                    onSelect={(tab) =>
+                      setInspectorTab({ blockId: selected.id, tab })
                     }
                   />
-                  Tampilkan blok
-                </label>
-                {selected.width === "half" && (
-                  <label className="block">
-                    Lebar blok lama
-                    <select
-                      value={selected.width}
-                      onChange={(event) =>
-                        update({
-                          width: event.target.value as "full" | "half",
-                        })
-                      }
-                      className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2"
-                    >
-                      <option value="full">Penuh</option>
-                      <option value="half">Setengah</option>
-                    </select>
-                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                      Blok baru selalu selebar halaman. Pilih Penuh agar blok
-                      ini mengikuti susunan yang sama.
-                    </span>
-                  </label>
                 )}
-              </fieldset>
-              {inspectorTabs.length > 1 && (
-                <InspectorTabBar
-                  blockId={selected.id}
-                  tabs={inspectorTabs}
-                  active={activeInspectorTab}
-                  onSelect={(tab) =>
-                    setInspectorTab({ blockId: selected.id, tab })
+                <div
+                  role={inspectorTabs.length > 1 ? "tabpanel" : undefined}
+                  id={`inspector-panel-${selected.id}`}
+                  aria-labelledby={
+                    inspectorTabs.length > 1
+                      ? `inspector-tab-${selected.id}-${activeInspectorTab}`
+                      : undefined
                   }
-                />
-              )}
-              <div
-                role={inspectorTabs.length > 1 ? "tabpanel" : undefined}
-                id={`inspector-panel-${selected.id}`}
-                aria-labelledby={
-                  inspectorTabs.length > 1
-                    ? `inspector-tab-${selected.id}-${activeInspectorTab}`
-                    : undefined
-                }
-                className="space-y-4"
-              >
-                {activeInspectorTab === "content" && (
-                  <>
-                    {selected.type === "section" &&
-                      sourceReferenceIssue(selected, catalog) && (
-                        <div className="border-t border-border pt-5">
-                          <p className="text-sm leading-6 text-destructive">
-                            {sourceReferenceIssue(selected, catalog)}
-                          </p>
-                          <button
-                            type="button"
-                            disabled={activatingSection !== null}
-                            aria-busy={
-                              activatingSection === selected.sectionKey ||
-                              undefined
-                            }
-                            onClick={() =>
-                              activateSection(selected.sectionKey, false)
-                            }
-                            className="mt-3 min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
-                          >
-                            {activatingSection === selected.sectionKey
-                              ? "Mengaktifkan..."
-                              : "Aktifkan section"}
-                          </button>
-                        </div>
+                  className="space-y-4"
+                >
+                  {activeInspectorTab === "content" && (
+                    <>
+                      {selected.type === "section" &&
+                        sourceReferenceIssue(selected, catalog) && (
+                          <div className="border-t border-border pt-5">
+                            <p className="text-sm leading-6 text-destructive">
+                              {sourceReferenceIssue(selected, catalog)}
+                            </p>
+                            <button
+                              type="button"
+                              disabled={activatingSection !== null}
+                              aria-busy={
+                                activatingSection === selected.sectionKey ||
+                                undefined
+                              }
+                              onClick={() =>
+                                activateSection(selected.sectionKey, false)
+                              }
+                              className="mt-3 min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                            >
+                              {activatingSection === selected.sectionKey
+                                ? "Mengaktifkan..."
+                                : "Aktifkan section"}
+                            </button>
+                          </div>
+                        )}
+                      {(selected.type === "rich_text" ||
+                        selected.type === "heading") && (
+                        <fieldset className="space-y-2">
+                          <legend className="font-semibold">Gaya teks</legend>
+                          <div className="flex gap-2">
+                            <ToggleButton
+                              pressed={selected.type === "heading"}
+                              onClick={() =>
+                                selected.type === "rich_text" &&
+                                replaceSelected({
+                                  id: selected.id,
+                                  type: "heading",
+                                  text: selected.text.trim() || "Judul bagian",
+                                  level: "h2",
+                                  isBold: true,
+                                  isItalic: selected.isItalic ?? false,
+                                  textAlign: selected.textAlign ?? "left",
+                                  width: selected.width,
+                                  isVisible: selected.isVisible,
+                                })
+                              }
+                            >
+                              Judul
+                            </ToggleButton>
+                            <ToggleButton
+                              pressed={selected.type === "rich_text"}
+                              onClick={() =>
+                                selected.type === "heading" &&
+                                replaceSelected({
+                                  id: selected.id,
+                                  type: "rich_text",
+                                  text: selected.text,
+                                  isItalic: selected.isItalic,
+                                  textAlign: selected.textAlign,
+                                  width: selected.width,
+                                  isVisible: selected.isVisible,
+                                })
+                              }
+                            >
+                              Paragraf
+                            </ToggleButton>
+                          </div>
+                        </fieldset>
                       )}
-                    {(selected.type === "rich_text" ||
-                      selected.type === "heading") && (
-                      <fieldset className="space-y-2">
-                        <legend className="font-semibold">Gaya teks</legend>
-                        <div className="flex gap-2">
-                          <ToggleButton
-                            pressed={selected.type === "heading"}
-                            onClick={() =>
-                              selected.type === "rich_text" &&
-                              replaceSelected({
-                                id: selected.id,
-                                type: "heading",
-                                text: selected.text.trim() || "Judul bagian",
-                                level: "h2",
-                                isBold: true,
-                                isItalic: selected.isItalic ?? false,
-                                textAlign: selected.textAlign ?? "left",
-                                width: selected.width,
-                                isVisible: selected.isVisible,
-                              })
-                            }
-                          >
-                            Judul
-                          </ToggleButton>
-                          <ToggleButton
-                            pressed={selected.type === "rich_text"}
-                            onClick={() =>
-                              selected.type === "heading" &&
-                              replaceSelected({
-                                id: selected.id,
-                                type: "rich_text",
-                                text: selected.text,
-                                isItalic: selected.isItalic,
-                                textAlign: selected.textAlign,
-                                width: selected.width,
-                                isVisible: selected.isVisible,
-                              })
-                            }
-                          >
-                            Paragraf
-                          </ToggleButton>
-                        </div>
-                      </fieldset>
-                    )}
-                    {selected.type === "rich_text" && (
-                      <>
-                        <Editor
-                          label="Teks"
-                          value={selected.text}
-                          onChange={(text) => update({ text }, "rich-text")}
-                          onBlur={endHistoryGroup}
-                        />
-                      </>
-                    )}
-                    {selected.type === "heading" && (
-                      <>
-                        <Editor
-                          label="Judul"
-                          value={selected.text}
-                          onChange={(text) => update({ text }, "heading")}
-                          onBlur={endHistoryGroup}
-                        />
-                      </>
-                    )}
-                    {selected.type === "html" && (
-                      <>
-                        <label className="block">
-                          Kode HTML lama
-                          <textarea
-                            readOnly
-                            value={selected.html}
-                            className="mt-1 min-h-20 w-full rounded-lg border border-border bg-secondary px-3 py-2 text-muted-foreground"
+                      {selected.type === "rich_text" && (
+                        <>
+                          <Editor
+                            label="Teks"
+                            value={selected.text}
+                            onChange={(text) => update({ text }, "rich-text")}
+                            onBlur={endHistoryGroup}
                           />
-                        </label>
-                        <p className="text-xs leading-5 text-muted-foreground">
-                          Blok lama ini dipertahankan agar konten yang sudah
-                          terbit tidak berubah dan tidak dapat diedit. Blok baru
-                          menggunakan Teks atau Judul. Script, iframe, dan kode
-                          yang tidak didukung tidak akan ditampilkan.
-                        </p>
-                      </>
-                    )}
-                    {selected.type === "image" && (
-                      <>
-                        <ImageBlockEditor
-                          branchId={branchId}
-                          path={selected.path}
-                          onUploaded={(path) =>
-                            update({ path }, "image-upload")
-                          }
+                        </>
+                      )}
+                      {selected.type === "heading" && (
+                        <>
+                          <Editor
+                            label="Judul"
+                            value={selected.text}
+                            onChange={(text) => update({ text }, "heading")}
+                            onBlur={endHistoryGroup}
+                          />
+                        </>
+                      )}
+                      {selected.type === "html" && (
+                        <>
+                          <label className="block">
+                            Kode HTML lama
+                            <textarea
+                              readOnly
+                              value={selected.html}
+                              className="mt-1 min-h-20 w-full rounded-lg border border-border bg-secondary px-3 py-2 text-muted-foreground"
+                            />
+                          </label>
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            Blok lama ini dipertahankan agar konten yang sudah
+                            terbit tidak berubah dan tidak dapat diedit. Blok
+                            baru menggunakan Teks atau Judul. Script, iframe,
+                            dan kode yang tidak didukung tidak akan ditampilkan.
+                          </p>
+                        </>
+                      )}
+                      {selected.type === "image" && (
+                        <>
+                          <ImageBlockEditor
+                            branchId={branchId}
+                            path={selected.path}
+                            onUploaded={(path) =>
+                              update({ path }, "image-upload")
+                            }
+                          />
+                          <Editor
+                            label="Teks alternatif"
+                            value={selected.alt}
+                            onChange={(alt) => update({ alt }, "image-alt")}
+                            onBlur={endHistoryGroup}
+                          />
+                          <Editor
+                            label="Keterangan gambar"
+                            value={selected.caption ?? ""}
+                            onChange={(caption) =>
+                              update(
+                                { caption: caption || undefined },
+                                "image-caption",
+                              )
+                            }
+                            onBlur={endHistoryGroup}
+                          />
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            Teks alternatif diperlukan agar gambar dapat
+                            dipahami pembaca layar. Keterangan tampil di bawah
+                            gambar dan boleh dikosongkan.
+                          </p>
+                        </>
+                      )}
+                      {selected.type === "section" &&
+                        sectionSupportsPublicTitle(selected.sectionKey) && (
+                          <SectionTitleEditor
+                            key={selected.id}
+                            part="content"
+                            block={selected}
+                            sourceTitle={
+                              catalog.sections.find(
+                                (section) =>
+                                  section.sectionKey === selected.sectionKey,
+                              )?.publicTitle ?? null
+                            }
+                            label={
+                              catalog.sections.find(
+                                (section) =>
+                                  section.sectionKey === selected.sectionKey,
+                              )?.label ?? label(selected, catalog)
+                            }
+                            onChange={(title) =>
+                              update({ title }, "section-title")
+                            }
+                          />
+                        )}
+                      {selected.type === "section" &&
+                        selected.sectionKey === "footer" && (
+                          <p className="text-sm leading-6 text-muted-foreground">
+                            Footer menampilkan nama halaman dan tautan privasi
+                            dari Standar &amp; Template KGJ.
+                          </p>
+                        )}
+                      {inlineEditor && (
+                        <InlineDataEditor
+                          title={inlineEditor.title}
+                          description={inlineEditor.description}
+                        >
+                          {inlineEditor.node}
+                        </InlineDataEditor>
+                      )}
+                      {selectedDataContext &&
+                        selectedDataContext.actions.length > 0 &&
+                        !inlineEditor && (
+                          <div className="border-t border-border pt-5">
+                            <p className="font-semibold">Data untuk blok ini</p>
+                            {selected.type !== "section" &&
+                              sourceReferenceIssue(selected, catalog) && (
+                                <p
+                                  role="alert"
+                                  className="mt-2 text-sm leading-6 text-destructive"
+                                >
+                                  {sourceReferenceIssue(selected, catalog)}
+                                </p>
+                              )}
+                            <div className="mt-3 grid gap-2">
+                              {selectedDataContext.actions.map((action) => (
+                                <button
+                                  key={`${action.tool}-${action.label}`}
+                                  type="button"
+                                  onClick={(event) =>
+                                    openSourceData(event, action)
+                                  }
+                                  className="min-h-11 rounded-lg border border-border px-4 py-2 text-left text-sm font-bold transition-colors hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                                >
+                                  Atur {action.label}
+                                  <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">
+                                    {catalog.sourceSummary.find(
+                                      (item) =>
+                                        item.id ===
+                                        pageDataToolSummaryIds[action.tool],
+                                    )?.detail ??
+                                      "Siap dikelola untuk cabang ini."}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                    </>
+                  )}
+                  {activeInspectorTab === "style" && (
+                    <>
+                      {selected.type === "rich_text" && (
+                        <TypographyEditor
+                          key={selected.id}
+                          typography={selected}
+                          showFontSize
+                          onChange={(patch) => update(patch, "rich-text-style")}
                         />
-                        <Editor
-                          label="Teks alternatif"
-                          value={selected.alt}
-                          onChange={(alt) => update({ alt }, "image-alt")}
-                          onBlur={endHistoryGroup}
+                      )}
+                      {selected.type === "heading" && (
+                        <TypographyEditor
+                          key={selected.id}
+                          typography={selected}
+                          showFontSize
+                          onChange={(patch) => update(patch, "heading-style")}
                         />
-                        <Editor
-                          label="Keterangan gambar"
-                          value={selected.caption ?? ""}
-                          onChange={(caption) =>
+                      )}
+                      {selected.type === "image" && (
+                        <ImageAppearanceEditor
+                          image={selected}
+                          onChange={(patch) => update(patch, "image-style")}
+                        />
+                      )}
+                      {selected.type === "spacer" && (
+                        <SpacerEditor
+                          spacer={selected}
+                          onChange={(patch) => update(patch)}
+                        />
+                      )}
+                      {selected.type === "product_cta" && (
+                        <ButtonAppearanceEditor
+                          styleOptions={[
+                            ["primary", "Hitam"],
+                            ["soft", "Lembut"],
+                            ["outline", "Garis"],
+                          ]}
+                          buttonStyle={selected.buttonStyle ?? "primary"}
+                          textAlign={selected.textAlign ?? "center"}
+                          showDescription={selected.showDescription ?? true}
+                          onChange={(patch) => update(patch, "cta-style")}
+                        />
+                      )}
+                      {selected.type === "link" && (
+                        <ButtonAppearanceEditor
+                          styleOptions={[
+                            ["auto", "Ikuti tautan"],
+                            ["primary", "Hitam"],
+                            ["soft", "Lembut"],
+                            ["outline", "Garis"],
+                            ["card", "Kartu"],
+                          ]}
+                          buttonStyle={selected.buttonStyle ?? "auto"}
+                          textAlign={selected.textAlign ?? "left"}
+                          onChange={({ buttonStyle, ...patch }) =>
                             update(
-                              { caption: caption || undefined },
-                              "image-caption",
+                              buttonStyle === undefined
+                                ? patch
+                                : {
+                                    ...patch,
+                                    buttonStyle:
+                                      buttonStyle === "auto"
+                                        ? undefined
+                                        : (buttonStyle as Exclude<
+                                            typeof selected.buttonStyle,
+                                            undefined
+                                          >),
+                                  },
+                              "link-style",
                             )
                           }
-                          onBlur={endHistoryGroup}
-                        />
-                        <p className="text-xs leading-5 text-muted-foreground">
-                          Teks alternatif diperlukan agar gambar dapat dipahami
-                          pembaca layar. Keterangan tampil di bawah gambar dan
-                          boleh dikosongkan.
-                        </p>
-                      </>
-                    )}
-                    {selected.type === "section" &&
-                      sectionSupportsPublicTitle(selected.sectionKey) && (
-                        <SectionTitleEditor
-                          key={selected.id}
-                          part="content"
-                          block={selected}
-                          sourceTitle={
-                            catalog.sections.find(
-                              (section) =>
-                                section.sectionKey === selected.sectionKey,
-                            )?.publicTitle ?? null
-                          }
-                          label={
-                            catalog.sections.find(
-                              (section) =>
-                                section.sectionKey === selected.sectionKey,
-                            )?.label ?? label(selected, catalog)
-                          }
-                          onChange={(title) =>
-                            update({ title }, "section-title")
-                          }
                         />
                       )}
-                    {selected.type === "section" &&
-                      selected.sectionKey === "footer" && (
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Footer menampilkan nama halaman dan tautan privasi
-                          dari Standar &amp; Template KGJ.
-                        </p>
-                      )}
-                    {inlineEditor && (
-                      <InlineDataEditor
-                        title={inlineEditor.title}
-                        description={inlineEditor.description}
-                      >
-                        {inlineEditor.node}
-                      </InlineDataEditor>
-                    )}
-                    {selectedDataContext &&
-                      selectedDataContext.actions.length > 0 &&
-                      !inlineEditor && (
-                        <div className="border-t border-border pt-5">
-                          <p className="font-semibold">Data untuk blok ini</p>
-                          {selected.type !== "section" &&
-                            sourceReferenceIssue(selected, catalog) && (
-                              <p
-                                role="alert"
-                                className="mt-2 text-sm leading-6 text-destructive"
-                              >
-                                {sourceReferenceIssue(selected, catalog)}
-                              </p>
-                            )}
-                          <div className="mt-3 grid gap-2">
-                            {selectedDataContext.actions.map((action) => (
-                              <button
-                                key={`${action.tool}-${action.label}`}
-                                type="button"
-                                onClick={(event) =>
-                                  openSourceData(event, action)
-                                }
-                                className="min-h-11 rounded-lg border border-border px-4 py-2 text-left text-sm font-bold transition-colors hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-                              >
-                                Atur {action.label}
-                                <span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">
-                                  {catalog.sourceSummary.find(
-                                    (item) =>
-                                      item.id ===
-                                      pageDataToolSummaryIds[action.tool],
-                                  )?.detail ??
-                                    "Siap dikelola untuk cabang ini."}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                  </>
-                )}
-                {activeInspectorTab === "style" && (
-                  <>
-                    {selected.type === "rich_text" && (
-                      <TypographyEditor
-                        key={selected.id}
-                        typography={selected}
-                        showFontSize
-                        onChange={(patch) => update(patch, "rich-text-style")}
-                      />
-                    )}
-                    {selected.type === "heading" && (
-                      <TypographyEditor
-                        key={selected.id}
-                        typography={selected}
-                        showFontSize
-                        onChange={(patch) => update(patch, "heading-style")}
-                      />
-                    )}
-                    {selected.type === "image" && (
-                      <ImageAppearanceEditor
-                        image={selected}
-                        onChange={(patch) => update(patch, "image-style")}
-                      />
-                    )}
-                    {selected.type === "spacer" && (
-                      <SpacerEditor
-                        spacer={selected}
-                        onChange={(patch) => update(patch)}
-                      />
-                    )}
-                    {selected.type === "product_cta" && (
-                      <ButtonAppearanceEditor
-                        styleOptions={[
-                          ["primary", "Hitam"],
-                          ["soft", "Lembut"],
-                          ["outline", "Garis"],
-                        ]}
-                        buttonStyle={selected.buttonStyle ?? "primary"}
-                        textAlign={selected.textAlign ?? "center"}
-                        showDescription={selected.showDescription ?? true}
-                        onChange={(patch) => update(patch, "cta-style")}
-                      />
-                    )}
-                    {selected.type === "link" && (
-                      <ButtonAppearanceEditor
-                        styleOptions={[
-                          ["auto", "Ikuti tautan"],
-                          ["primary", "Hitam"],
-                          ["soft", "Lembut"],
-                          ["outline", "Garis"],
-                          ["card", "Kartu"],
-                        ]}
-                        buttonStyle={selected.buttonStyle ?? "auto"}
-                        textAlign={selected.textAlign ?? "left"}
-                        onChange={({ buttonStyle, ...patch }) =>
-                          update(
-                            buttonStyle === undefined
-                              ? patch
-                              : {
+                      {selected.type === "section" &&
+                        sectionSupportsPublicTitle(selected.sectionKey) && (
+                          <SectionTitleEditor
+                            key={`${selected.id}-style`}
+                            part="style"
+                            block={selected}
+                            sourceTitle={null}
+                            label={label(selected, catalog)}
+                            onChange={(title) =>
+                              update({ title }, "section-title")
+                            }
+                          />
+                        )}
+                      {selected.type === "section" && (
+                        <SectionAppearanceEditor
+                          sectionKey={selected.sectionKey}
+                          appearance={selected.appearance ?? {}}
+                          onChange={(patch) =>
+                            update(
+                              {
+                                appearance: withoutUndefined({
+                                  ...selected.appearance,
                                   ...patch,
-                                  buttonStyle:
-                                    buttonStyle === "auto"
-                                      ? undefined
-                                      : (buttonStyle as Exclude<
-                                          typeof selected.buttonStyle,
-                                          undefined
-                                        >),
-                                },
-                            "link-style",
-                          )
-                        }
-                      />
-                    )}
-                    {selected.type === "section" &&
-                      sectionSupportsPublicTitle(selected.sectionKey) && (
-                        <SectionTitleEditor
-                          key={`${selected.id}-style`}
-                          part="style"
-                          block={selected}
-                          sourceTitle={null}
-                          label={label(selected, catalog)}
-                          onChange={(title) =>
-                            update({ title }, "section-title")
+                                }),
+                              },
+                              "section-appearance",
+                            )
                           }
                         />
                       )}
-                    {selected.type === "section" && (
-                      <SectionAppearanceEditor
-                        sectionKey={selected.sectionKey}
-                        appearance={selected.appearance ?? {}}
-                        onChange={(patch) =>
-                          update(
-                            {
-                              appearance: withoutUndefined({
-                                ...selected.appearance,
-                                ...patch,
-                              }),
-                            },
-                            "section-appearance",
-                          )
+                    </>
+                  )}
+                  {selected.type === "form" && (
+                    <>
+                      <FormEditor
+                        key={selected.id}
+                        group={activeInspectorTab}
+                        form={selected}
+                        branchId={branchId}
+                        canManageFormMeta={canManageFormMeta}
+                        products={catalog.products}
+                        googleSheetsConfigured={googleSheetsConfigured}
+                        googleSheetsServiceAccountEmail={
+                          googleSheetsServiceAccountEmail
                         }
+                        initialConfigurationOpen={initialConfigurationOpen}
+                        onChange={(form, historyGroup) =>
+                          update(form, historyGroup)
+                        }
+                        onEditEnd={endHistoryGroup}
+                        onManageCta={openCtaSourceData}
                       />
-                    )}
-                  </>
-                )}
-                {selected.type === "form" && (
-                  <>
-                    <FormEditor
-                      key={selected.id}
-                      group={activeInspectorTab}
-                      form={selected}
-                      branchId={branchId}
-                      canManageFormMeta={canManageFormMeta}
-                      products={catalog.products}
-                      googleSheetsConfigured={googleSheetsConfigured}
-                      googleSheetsServiceAccountEmail={
-                        googleSheetsServiceAccountEmail
-                      }
-                      initialConfigurationOpen={initialConfigurationOpen}
-                      onChange={(form, historyGroup) =>
-                        update(form, historyGroup)
-                      }
-                      onEditEnd={endHistoryGroup}
-                      onManageCta={openCtaSourceData}
-                    />
-                    <Link
-                      hidden={activeInspectorTab !== "content"}
-                      href={`/admin/form-responses?branchId=${branchId}&formId=${selected.id}`}
-                      className="inline-flex min-h-11 items-center justify-center rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-                    >
-                      Lihat respons form ini
-                    </Link>
-                  </>
-                )}
+                      <Link
+                        hidden={activeInspectorTab !== "content"}
+                        href={`/admin/form-responses?branchId=${branchId}&formId=${selected.id}`}
+                        className="inline-flex min-h-11 items-center justify-center rounded-full border border-border px-4 text-sm font-bold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        Lihat respons form ini
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : (
-            <p className="mt-4 text-sm leading-6 text-muted-foreground">
-              Klik blok di kanvas untuk mengubah isinya, seret untuk mengubah
-              urutan, atau pilih Tambah blok untuk menambah bagian baru.
-            </p>
-          )}
+            ) : (
+              <p className="mt-4 text-sm leading-6 text-muted-foreground">
+                Klik blok di kanvas untuk mengubah isinya, seret untuk mengubah
+                urutan, atau pilih Tambah blok untuk menambah bagian baru.
+              </p>
+            )}
+          </div>
         </aside>
       </div>
       {sourceDataOpen && (
@@ -2492,7 +2524,7 @@ function SourceDataDrawer({
                 className="mt-1 text-sm leading-6 text-muted-foreground"
               >
                 {activeTool
-                  ? "Hanya pengaturan yang terkait dengan blok terpilih ditampilkan di sini."
+                  ? "Data cabang yang dipakai blok di halaman ini."
                   : "Data cabang yang dipakai blok di halaman. Pilih salah satu untuk mengelolanya; perubahan langsung tampil setelah disimpan."}
               </p>
             </div>
@@ -2531,7 +2563,11 @@ function SourceDataDrawer({
                       "Belum ada data. Anda tetap dapat menambahkannya."}
                   </p>
                 )}
-                <div>{tools[activeTool]}</div>
+                {/* The drawer title already names the manager, so its own
+                    card and heading flatten here (heading kept for readers). */}
+                <div className="[&>section]:mt-0 [&>section]:rounded-none [&>section]:bg-transparent [&>section]:p-0 [&>section]:sm:p-0 [&>section>div:first-child_h2]:sr-only">
+                  {tools[activeTool]}
+                </div>
               </>
             ) : (
               <>

@@ -43,6 +43,50 @@ describe("initialPageBuilderBlocks", () => {
     ]);
   });
 
+  it("starts a new page with list items but no list-title blocks", () => {
+    const linkId = "66666666-6666-4666-8666-666666666666";
+    const socialSection = "77777777-7777-4777-8777-777777777777";
+    const blocks = initialPageBuilderBlocks({
+      draftBlocks: [],
+      publishedBlocks: [],
+      legacyBlocks: [],
+      sections: [
+        { id: ids.logo, sectionKey: "profile_logo", isActive: true },
+        { id: ids.header, sectionKey: "brand_header", isActive: true },
+        { id: ids.products, sectionKey: "products", isActive: true },
+        { id: socialSection, sectionKey: "social_links", isActive: true },
+        { id: ids.footer, sectionKey: "footer", isActive: true },
+      ],
+      assignments: [{ id: ids.assignment, isActive: true }],
+      links: [{ id: linkId, linkType: "social", isActive: true }],
+      newPage: true,
+    });
+
+    expect(blocks.map((block) => block.id)).toEqual([
+      ids.logo,
+      ids.header,
+      ids.assignment,
+      linkId,
+      ids.footer,
+    ]);
+  });
+
+  it("keeps list titles when seeding a page that existed before", () => {
+    const blocks = initialPageBuilderBlocks({
+      draftBlocks: [],
+      publishedBlocks: [],
+      legacyBlocks: [],
+      sections: [{ id: ids.products, sectionKey: "products", isActive: true }],
+      assignments: [{ id: ids.assignment, isActive: true }],
+      links: [],
+    });
+
+    expect(blocks.map((block) => block.id)).toEqual([
+      ids.products,
+      ids.assignment,
+    ]);
+  });
+
   it("keeps an existing draft unchanged", () => {
     const draftBlocks = [
       {

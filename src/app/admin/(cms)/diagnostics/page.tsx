@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { count, eq } from "drizzle-orm";
 
 import { PageHeader } from "@/components/admin/page-header";
@@ -30,6 +31,8 @@ const capiCategories = [
     meaning: "Data pencocokan pengunjung tidak tersedia.",
   },
 ];
+
+export const metadata: Metadata = { title: "Diagnostik" };
 
 export default async function DiagnosticsPage() {
   await requireTechnicalAdmin();

@@ -70,6 +70,57 @@ export async function loadDefaultLinkBioSlug() {
   return branch?.slug ?? null;
 }
 
+// The root page's list of branch pages, shown when no main page is chosen.
+export async function loadActiveBranchDirectory() {
+  const rows = await getDatabase()
+    .select({
+      slug: branches.slug,
+      name: branches.name,
+      profileName: branches.profileName,
+      headline: branches.headline,
+      showProfileName: branches.showProfileName,
+      showHeadline: branches.showHeadline,
+      logoPath: branches.logoPath,
+    })
+    .from(branches)
+    .where(eq(branches.isActive, true))
+    .orderBy(asc(branches.name), asc(branches.id));
+  return rows.map((row) => ({
+    slug: row.slug,
+    name:
+      ((row.showProfileName ?? true) && row.profileName?.trim()) || row.name,
+    headline: ((row.showHeadline ?? true) && row.headline?.trim()) || null,
+    logoUrl: publicAssetUrl(serverEnv.MEDIA_PUBLIC_BASE_URL, row.logoPath),
+  }));
+}
+
+export async function loadBranchMetadataSource(slug: string) {
+  const [branch] = await getDatabase()
+    .select({
+      name: branches.name,
+      profileName: branches.profileName,
+      headline: branches.headline,
+      introduction: branches.introduction,
+      showProfileName: branches.showProfileName,
+      showHeadline: branches.showHeadline,
+      showIntroduction: branches.showIntroduction,
+      logoPath: branches.logoPath,
+    })
+    .from(branches)
+    .where(and(eq(branches.slug, slug), eq(branches.isActive, true)))
+    .limit(1);
+  if (!branch) return null;
+  const { logoPath, ...rest } = branch;
+  return {
+    ...rest,
+    // An unset flag shows the field, as on the public page.
+    showProfileName: rest.showProfileName ?? true,
+    showHeadline: rest.showHeadline ?? true,
+    showIntroduction: rest.showIntroduction ?? true,
+    logoUrl: publicAssetUrl(serverEnv.MEDIA_PUBLIC_BASE_URL, logoPath),
+  };
+}
+
 export async function loadBranchPublicContent(
   slug: string,
   now = new Date(),

@@ -25,22 +25,36 @@ export function MediaUploadField({
   label,
   previewUrl,
   templateLogoUrl = null,
+  inline = false,
+  note,
 }: {
   entityType: MediaType;
   entityId: string;
   label: string;
   previewUrl: string | null;
   templateLogoUrl?: string | null;
+  /** Inside another titled panel: no card or heading of its own. */
+  inline?: boolean;
+  /** One sentence on where this file is used, shown above the size hint. */
+  note?: string;
 }) {
   const isLogo = entityType === "site" || entityType === "branch";
   const recommendedSize = isLogo
     ? "800 × 800 px (1:1)"
     : "1080 × 1350 px (4:5)";
 
+  // A name inside the label keeps its capitals: "Unggah logo profil KGJ Pusat".
+  const labelInSentence = label.charAt(0).toLowerCase() + label.slice(1);
   return (
-    <section className="rounded-2xl bg-card p-6 sm:p-8" aria-label={label}>
-      <h2 className="font-serif text-2xl font-bold">{label}</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
+    <section
+      className={inline ? "" : "rounded-2xl bg-card p-6 sm:p-8"}
+      aria-label={label}
+    >
+      {!inline && <h2 className="font-serif text-2xl font-bold">{label}</h2>}
+      {note && <p className="mt-2 text-sm leading-6">{note}</p>}
+      <p
+        className={`text-sm text-muted-foreground ${inline ? "text-xs leading-5" : "mt-2"}`}
+      >
         Disarankan {recommendedSize}. JPEG, PNG, atau WebP; maksimal 5 MB.
       </p>
       {previewUrl ? (
@@ -50,21 +64,23 @@ export function MediaUploadField({
           width={isLogo ? 800 : 1080}
           height={isLogo ? 800 : 1350}
           sizes="(max-width: 768px) 100vw, 640px"
-          className={`mt-5 w-full max-w-80 rounded-xl border border-border bg-secondary ${isLogo ? "aspect-square object-contain p-4" : "aspect-[4/5] object-cover"}`}
+          className={`mt-5 w-full ${inline ? "max-w-40" : "max-w-80"} rounded-xl border border-border bg-secondary ${isLogo ? "aspect-square object-contain p-4" : "aspect-[4/5] object-cover"}`}
           unoptimized={process.env.NEXT_PUBLIC_APP_ENV === "local"}
         />
       ) : (
-        <p className="mt-5 rounded-xl border border-dashed border-border bg-background px-5 py-8 text-sm text-muted-foreground">
+        <p
+          className={`mt-5 rounded-xl border border-dashed border-border bg-background text-sm text-muted-foreground ${inline ? "px-4 py-5" : "px-5 py-8"}`}
+        >
           Belum ada gambar.
         </p>
       )}
       <div className="mt-6 flex flex-wrap gap-3">
         <FormDialog
-          title={`Unggah ${label.toLowerCase()}`}
+          title={`Unggah ${labelInSentence}`}
           triggerLabel={
             previewUrl
-              ? `Ganti ${label.toLowerCase()}`
-              : `Unggah ${label.toLowerCase()}`
+              ? `Ganti ${labelInSentence}`
+              : `Unggah ${labelInSentence}`
           }
         >
           <MediaUploadForm

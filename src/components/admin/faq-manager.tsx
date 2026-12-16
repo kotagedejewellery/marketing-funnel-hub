@@ -45,7 +45,9 @@ export function FaqManager({
 
       {faqs.length === 0 ? (
         <p className="mt-6 border-t border-border pt-6 text-sm text-muted-foreground">
-          Belum ada FAQ pada halaman ini.
+          {sharedTemplate
+            ? "Belum ada FAQ di template."
+            : "Belum ada FAQ pada halaman ini."}
         </p>
       ) : (
         <ul className="mt-6 divide-y divide-border border-t border-border">

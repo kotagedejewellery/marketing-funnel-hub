@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { LoginForm } from "@/components/admin/login-form";
 import { getAdminAccess } from "@/modules/admin/access";
+
+export const metadata: Metadata = { title: "Masuk" };
 
 export default async function AdminLoginPage() {
   const access = await getAdminAccess();

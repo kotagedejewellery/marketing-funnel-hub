@@ -16,7 +16,19 @@ type Input = {
   sections: { id: string; sectionKey: SectionKey; isActive: boolean }[];
   assignments: { id: string; isActive: boolean }[];
   links: { id: string; linkType: string; isActive: boolean }[];
+  /**
+   * A page created after the owner's 16 Dec 2026 decision: it starts without
+   * the title-only list blocks. Older pages keep them so their public
+   * headings survive the first builder save.
+   */
+  newPage?: boolean;
 };
+
+const listTitleKeys = new Set<SectionKey>([
+  "products",
+  "secondary_links",
+  "social_links",
+]);
 
 function sectionBlock(id: string, sectionKey: SectionKey): PageBuilderBlock {
   return { id, type: "section", sectionKey, width: "full", isVisible: true };
@@ -51,6 +63,7 @@ export function initialPageBuilderBlocks({
   sections,
   assignments,
   links,
+  newPage = false,
 }: Input): PageBuilderBlock[] {
   if (draftBlocks.length) return draftBlocks;
   if (publishedBlocks.length) return publishedBlocks;
@@ -103,7 +116,8 @@ export function initialPageBuilderBlocks({
   for (const section of sections) {
     if (!section.isActive || section.sectionKey === "profile_logo") continue;
     if (section.sectionKey === "footer") continue;
-    bootstrap.push(sectionBlock(section.id, section.sectionKey));
+    if (!(newPage && listTitleKeys.has(section.sectionKey)))
+      bootstrap.push(sectionBlock(section.id, section.sectionKey));
     if (section.sectionKey === "products") {
       bootstrap.push(
         ...assignments

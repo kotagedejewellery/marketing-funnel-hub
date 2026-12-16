@@ -8,16 +8,19 @@ import { useId, useState, type ReactNode } from "react";
  */
 export function CollapsibleFilters({
   summary,
+  className = "rounded-2xl bg-[var(--kgj-accent-soft)] p-5 sm:p-6",
   children,
 }: {
   summary: string;
+  /** Surface classes; pass a plain value when the filters sit inside a card. */
+  className?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
 
   return (
-    <section className="rounded-2xl bg-[var(--kgj-accent-soft)] p-5 sm:p-6">
+    <section className={className}>
       <button
         type="button"
         aria-expanded={open}

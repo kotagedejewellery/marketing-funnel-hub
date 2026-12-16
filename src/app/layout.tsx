@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { Bricolage_Grotesque, Inter, Manrope } from "next/font/google";
 
-import "@/lib/env/server";
+import { serverEnv } from "@/lib/env/server";
 
 import { RouteProgress } from "@/components/route-progress";
 
@@ -19,6 +19,8 @@ const linkBioFont = Inter({
 });
 
 export const metadata: Metadata = {
+  // Resolves relative share-preview URLs against the public site address.
+  metadataBase: new URL(serverEnv.NEXT_PUBLIC_SITE_URL),
   title: "Kotagede Jewellery | Link Bio Cabang",
   description:
     "Pilih cabang Kotagede Jewellery, jelajahi produk, dan hubungi WhatsApp cabang terkait.",

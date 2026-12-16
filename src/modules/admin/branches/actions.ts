@@ -145,6 +145,11 @@ export async function saveBranch(
         .values(createValues)
         .returning({ id: branches.id });
       const copied = await copyTemplateRowsIntoBranch(tx, created.id);
+      // An empty, unpublished layout marks the page as new, so the builder
+      // starts it without list-title blocks. Public rendering ignores it.
+      await tx
+        .insert(branchPageBuilderLayouts)
+        .values({ branchId: created.id });
       await tx.insert(auditLogs).values({
         adminId: profile.id,
         action: "create",

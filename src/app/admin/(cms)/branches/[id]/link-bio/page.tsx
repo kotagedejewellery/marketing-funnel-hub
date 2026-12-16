@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BranchForm } from "@/components/admin/branch-form";
 import { BranchMetaTrackingManager } from "@/components/admin/branch-meta-tracking-manager";
@@ -56,6 +57,8 @@ function pickLiveCampaign<
       )[0] ?? null
   );
 }
+
+export const metadata: Metadata = { title: "Builder Link Bio" };
 
 export default async function BranchLinkBioPage({
   params,
@@ -117,7 +120,7 @@ export default async function BranchLinkBioPage({
                 <li className="flex items-center gap-1.5">
                   <Link
                     href="/admin/link-bio"
-                    className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="inline-flex min-h-6 items-center rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     Halaman Link Bio
                   </Link>
@@ -377,7 +380,16 @@ export default async function BranchLinkBioPage({
           profile: (
             <BranchPageForm key={JSON.stringify(branch)} branch={branch} />
           ),
-          logo: logoField,
+          logo: (
+            <MediaUploadField
+              entityType="branch"
+              entityId={branch.id}
+              label={`Logo profil ${branch.name}`}
+              previewUrl={assetUrl(branch.logoPath)}
+              templateLogoUrl={assetUrl(templateLogoPath)}
+              inline
+            />
+          ),
           campaign: liveCampaign ? (
             <div className="space-y-5">
               <CampaignForm
@@ -390,6 +402,7 @@ export default async function BranchLinkBioPage({
                 entityId={liveCampaign.id}
                 label={`Banner ${liveCampaign.name}`}
                 previewUrl={assetUrl(liveCampaign.bannerPath)}
+                inline
               />
             </div>
           ) : undefined,

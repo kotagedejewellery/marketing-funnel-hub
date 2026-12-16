@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import Link from "next/link";
 import { FaqManager } from "@/components/admin/faq-manager";
 import { FormDialog } from "@/components/admin/form-dialog";
 import { GoogleSheetsIntegrationCard } from "@/components/admin/google-sheets-integration-card";
@@ -8,6 +10,7 @@ import { SiteSettingsForm } from "@/components/admin/site-settings-form";
 import { serverEnv } from "@/lib/env/server";
 import { requireAdmin } from "@/modules/admin/access";
 import { getContentSettings } from "@/modules/admin/content/data";
+import { branchPageTitle } from "@/modules/public-content/branch-title";
 import { publicAssetUrl } from "@/modules/public-content/links";
 
 function Fact({
@@ -25,25 +28,45 @@ function Fact({
   );
 }
 
+export const metadata: Metadata = { title: "Standar & Template KGJ" };
+
 export default async function SettingsPage() {
   const profile = await requireAdmin();
-  const { settings, sections, faqs, activeBranches } =
+  const { settings, sections, faqs, activeBranches, branchCount } =
     await getContentSettings();
   const defaultBranch = activeBranches.find(
     (branch) => branch.id === settings.defaultLinkBioBranchId,
   );
   const isTechnicalAdmin = profile.role === "technical_admin";
-  const editDialog = (triggerLabel: string, primary = false) => (
+  const settingsDialog = (scope: "live" | "template") => (
     <FormDialog
-      title="Edit standar KGJ"
-      triggerLabel={triggerLabel}
-      primary={primary}
+      title={
+        scope === "live"
+          ? "Pengaturan semua Link Bio"
+          : "Edit template halaman baru"
+      }
+      triggerLabel={
+        scope === "live" ? "Ubah pengaturan semua halaman" : "Edit template"
+      }
+      primary={scope === "template"}
     >
-      <SiteSettingsForm settings={settings} activeBranches={activeBranches} />
+      <SiteSettingsForm
+        scope={scope}
+        settings={settings}
+        activeBranches={activeBranches}
+      />
     </FormDialog>
   );
+  // A profile part set to show with no standard text stays empty on new pages.
+  const emptyShownParts = [
+    settings.showHeadline && !settings.headline && "headline",
+    settings.showIntroduction && !settings.introduction && "deskripsi",
+  ].filter(Boolean);
+  const emptyShownNote = emptyShownParts.length
+    ? `${emptyShownParts.join(" dan ")} diatur tampil tetapi masih kosong, jadi belum terlihat di halaman cabang baru.`
+    : "";
   const groups = [
-    { id: "berlaku-langsung", label: "Berlaku langsung" },
+    { id: "berlaku-langsung", label: "Semua Link Bio" },
     { id: "template-halaman-baru", label: "Template halaman baru" },
     ...(isTechnicalAdmin ? [{ id: "integrasi", label: "Integrasi" }] : []),
   ];
@@ -52,18 +75,19 @@ export default async function SettingsPage() {
     <div>
       <PageHeader
         title="Standar & Template KGJ"
-        description="Nilai template disalin ke halaman cabang saat halaman dibuat; halaman yang sudah ada tidak ikut berubah. Pengaturan di bagian Berlaku langsung mengubah semua halaman seketika."
+        description="Bagian Semua Link Bio langsung mengubah setiap halaman. Template hanya disalin saat halaman cabang dibuat; halaman yang sudah ada tidak ikut berubah."
       />
 
       <nav
         aria-label="Bagian halaman ini"
-        className="-mt-2 mb-8 flex flex-wrap gap-2"
+        className="-mt-2 mb-8 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm"
       >
+        <span className="text-muted-foreground">Langsung ke:</span>
         {groups.map((group) => (
           <a
             key={group.id}
             href={`#${group.id}`}
-            className="inline-flex min-h-10 items-center rounded-full border border-border bg-card px-4 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="inline-flex min-h-10 items-center font-semibold underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             {group.label}
           </a>
@@ -76,13 +100,14 @@ export default async function SettingsPage() {
         className="scroll-mt-24"
       >
         <h2 id="live-heading" className="font-serif text-2xl font-bold">
-          Berlaku langsung untuk semua halaman
+          Berlaku untuk semua Link Bio
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Perubahan di sini langsung tampil di halaman publik.
+          Perubahan langsung tampil di {activeBranches.length} Link Bio aktif:
+          alamat utama (/) dan tautan privasi di footer.
         </p>
-        <div className="mt-4 rounded-2xl bg-card p-6 sm:p-7">
-          <dl className="grid gap-5 sm:grid-cols-2">
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-6 rounded-2xl bg-card p-6 sm:p-7">
+          <dl className="grid flex-1 gap-5 sm:grid-cols-2 lg:max-w-4xl">
             <Fact label="Halaman utama Link Bio (/)">
               {defaultBranch
                 ? `${defaultBranch.name} (/${defaultBranch.slug})`
@@ -96,7 +121,7 @@ export default async function SettingsPage() {
               )}
             </Fact>
           </dl>
-          <div className="mt-6">{editDialog("Ubah pengaturan")}</div>
+          {settingsDialog("live")}
         </div>
       </section>
 
@@ -108,8 +133,23 @@ export default async function SettingsPage() {
         <h2 id="template-heading" className="font-serif text-2xl font-bold">
           Template untuk halaman baru
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Disalin ke halaman cabang baru. Halaman yang sudah ada tidak berubah.
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+          Disalin satu kali saat cabang dibuat.{" "}
+          {branchCount > 0 ? (
+            <>
+              {branchCount} halaman cabang yang sudah ada tidak berubah; ubah
+              lewat{" "}
+              <Link
+                href="/admin/link-bio"
+                className="font-semibold text-foreground underline underline-offset-4"
+              >
+                Halaman Link Bio
+              </Link>
+              .
+            </>
+          ) : (
+            "Belum ada halaman cabang."
+          )}
         </p>
         <div className="mt-4 grid gap-5 xl:grid-cols-2">
           <section
@@ -122,23 +162,58 @@ export default async function SettingsPage() {
             <dl className="mt-5 grid gap-5">
               <Fact label="Nama merek">
                 <span className="text-lg font-bold">{settings.siteName}</span>
+                <span className="mt-1 block text-sm text-muted-foreground">
+                  Nama profil cabang baru: {settings.siteName} + nama cabang,
+                  misalnya {branchPageTitle(settings.siteName, "Pusat")}.
+                </span>
               </Fact>
               <Fact label="Headline standar">
                 {settings.headline || "Belum diisi"}
+              </Fact>
+              <Fact label="Deskripsi standar">
+                {settings.introduction ? (
+                  <span className="line-clamp-3">{settings.introduction}</span>
+                ) : (
+                  "Belum diisi"
+                )}
               </Fact>
               <Fact label="Tampilan profil standar">
                 Nama {settings.showProfileName ? "tampil" : "sembunyi"}, judul{" "}
                 {settings.showHeadline ? "tampil" : "sembunyi"}, deskripsi{" "}
                 {settings.showIntroduction ? "tampil" : "sembunyi"}.
+                {emptyShownNote && (
+                  <span className="mt-2 block border-l-2 border-[var(--kgj-accent)] pl-3 text-sm text-muted-foreground">
+                    {emptyShownNote.charAt(0).toUpperCase() +
+                      emptyShownNote.slice(1)}
+                  </span>
+                )}
               </Fact>
-              <Fact label="CTA standar">{settings.defaultCtaLabel}</Fact>
             </dl>
-            <div className="mt-7">{editDialog("Edit standar KGJ", true)}</div>
+            <div className="mt-6 border-t border-border pt-5">
+              <h4 className="font-semibold">Standar WhatsApp</h4>
+              <dl className="mt-4 grid gap-5">
+                <Fact label="Label CTA standar">
+                  {settings.defaultCtaLabel}
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    Disalin ke cabang baru.
+                  </span>
+                </Fact>
+                <Fact label="Pesan WhatsApp standar">
+                  {settings.defaultWhatsappMessage}
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    Dipakai setiap kali tombol WhatsApp baru dibuat, termasuk di
+                    cabang yang sudah ada. Tombol yang sudah ada tidak berubah.
+                  </span>
+                </Fact>
+              </dl>
+            </div>
+            <div className="mt-7">{settingsDialog("template")}</div>
           </section>
           <MediaUploadField
             entityType="site"
             entityId={settings.id}
             label="Logo"
+            note="Disalin ke cabang baru. Logo cabang yang sudah ada tidak berubah."
             previewUrl={publicAssetUrl(
               serverEnv.MEDIA_PUBLIC_BASE_URL,
               settings.logoPath,

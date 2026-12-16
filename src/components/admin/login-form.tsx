@@ -12,6 +12,7 @@ const loginSchema = z.object({
 export function LoginForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [rejected, setRejected] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
@@ -19,6 +20,7 @@ export function LoginForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setRejected(false);
     setFieldErrors({ email: "", password: "" });
 
     const form = new FormData(event.currentTarget);
@@ -50,6 +52,7 @@ export function LoginForm() {
           message?: string;
         } | null;
         setError(body?.message ?? "Email atau kata sandi tidak sesuai.");
+        setRejected(true);
         return;
       }
       router.replace("/admin");
@@ -73,8 +76,14 @@ export function LoginForm() {
           type="email"
           autoComplete="username"
           required
-          aria-invalid={Boolean(fieldErrors.email)}
-          aria-describedby={fieldErrors.email ? "email-error" : undefined}
+          aria-invalid={Boolean(fieldErrors.email) || rejected}
+          aria-describedby={
+            fieldErrors.email
+              ? "email-error"
+              : rejected
+                ? "login-error"
+                : undefined
+          }
           onChange={() =>
             fieldErrors.email &&
             setFieldErrors((current) => ({ ...current, email: "" }))
@@ -99,9 +108,13 @@ export function LoginForm() {
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             required
-            aria-invalid={Boolean(fieldErrors.password)}
+            aria-invalid={Boolean(fieldErrors.password) || rejected}
             aria-describedby={
-              fieldErrors.password ? "password-error" : undefined
+              fieldErrors.password
+                ? "password-error"
+                : rejected
+                  ? "login-error"
+                  : undefined
             }
             onChange={() =>
               fieldErrors.password &&
@@ -126,6 +139,7 @@ export function LoginForm() {
       </div>
       {error && (
         <p
+          id="login-error"
           role="alert"
           className="border-l-2 border-destructive bg-card px-4 py-3 text-sm text-destructive"
         >

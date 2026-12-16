@@ -2,6 +2,7 @@
 
 import { type FormEvent, useRef, useState } from "react";
 import Link from "next/link";
+import { CollapsibleFilters } from "@/components/admin/collapsible-filters";
 import { useRouter } from "next/navigation";
 
 import { DestructiveConfirmDialog } from "@/components/admin/destructive-confirm-dialog";
@@ -625,100 +626,109 @@ export function FormResponseTable({
         )}
 
         <form method="get" className="mt-6 border-t border-border pt-5">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
-            <FilterSelect
-              name="branchId"
-              label="Cabang"
-              value={filters.branchId ?? ""}
-              options={branches.map((branch) => ({
-                value: branch.id,
-                label: branch.name,
-              }))}
-              allLabel="Semua cabang"
-            />
-            <FilterSelect
-              name="formId"
-              label="Form"
-              value={filters.formId ?? ""}
-              options={forms.map((form) => ({
-                value: form.id,
-                label: form.title,
-              }))}
-              allLabel="Semua form"
-            />
-            <label className="block text-sm font-semibold">
-              Dari tanggal
-              <input
-                type="date"
-                name="start"
-                defaultValue={filters.start ?? ""}
-                className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
-              />
-            </label>
-            <label className="block text-sm font-semibold">
-              Sampai tanggal
-              <input
-                type="date"
-                name="end"
-                defaultValue={filters.end ?? ""}
-                className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
-              />
-            </label>
-            <button
-              type="submit"
-              className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 sm:col-span-2 sm:justify-self-start xl:col-span-1"
-            >
-              Terapkan filter
-            </button>
-          </div>
-          <details open={secondaryFilterCount > 0} className="group mt-4">
-            <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-1 text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-              >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-              {secondaryFilterCount
-                ? `Filter lainnya (${secondaryFilterCount} aktif)`
-                : "Filter lainnya"}
-            </summary>
-            <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+          <CollapsibleFilters
+            className=""
+            summary={
+              activeFilters
+                .map((filter) => `${filter.label} ${filter.value}`)
+                .join(" · ") || "Semua respons"
+            }
+          >
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
               <FilterSelect
-                name="productBranchId"
-                label="CTA WhatsApp"
-                value={filters.productBranchId ?? ""}
-                options={products.map((product) => ({
-                  value: product.id,
-                  label: `${product.productName} — ${product.branchName}`,
+                name="branchId"
+                label="Cabang"
+                value={filters.branchId ?? ""}
+                options={branches.map((branch) => ({
+                  value: branch.id,
+                  label: branch.name,
                 }))}
-                allLabel="Semua CTA"
+                allLabel="Semua cabang"
               />
               <FilterSelect
-                name="whatsappStatus"
-                label="Status WhatsApp"
-                value={filters.whatsappStatus ?? ""}
-                options={[
-                  { value: "continued", label: "Lanjut WhatsApp diklik" },
-                  { value: "pending", label: "Belum dilanjutkan" },
-                ]}
-                allLabel="Semua status"
+                name="formId"
+                label="Form"
+                value={filters.formId ?? ""}
+                options={forms.map((form) => ({
+                  value: form.id,
+                  label: form.title,
+                }))}
+                allLabel="Semua form"
               />
-              <FilterSelect
-                name="sheetsStatus"
-                label="Google Sheets"
-                value={filters.sheetsStatus ?? ""}
-                options={[{ value: "needs_review", label: "Perlu ditinjau" }]}
-                allLabel="Semua pengiriman"
-              />
+              <label className="block text-sm font-semibold">
+                Dari tanggal
+                <input
+                  type="date"
+                  name="start"
+                  defaultValue={filters.start ?? ""}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Sampai tanggal
+                <input
+                  type="date"
+                  name="end"
+                  defaultValue={filters.end ?? ""}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 font-normal"
+                />
+              </label>
+              <button
+                type="submit"
+                className="min-h-11 rounded-full bg-primary px-5 text-sm font-bold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 sm:col-span-2 sm:justify-self-start xl:col-span-1"
+              >
+                Terapkan filter
+              </button>
             </div>
-          </details>
+            <details open={secondaryFilterCount > 0} className="group mt-4">
+              <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-1 text-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                >
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+                {secondaryFilterCount
+                  ? `Filter lainnya (${secondaryFilterCount} aktif)`
+                  : "Filter lainnya"}
+              </summary>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+                <FilterSelect
+                  name="productBranchId"
+                  label="CTA WhatsApp"
+                  value={filters.productBranchId ?? ""}
+                  options={products.map((product) => ({
+                    value: product.id,
+                    label: `${product.productName} — ${product.branchName}`,
+                  }))}
+                  allLabel="Semua CTA"
+                />
+                <FilterSelect
+                  name="whatsappStatus"
+                  label="Status WhatsApp"
+                  value={filters.whatsappStatus ?? ""}
+                  options={[
+                    { value: "continued", label: "Lanjut WhatsApp diklik" },
+                    { value: "pending", label: "Belum dilanjutkan" },
+                  ]}
+                  allLabel="Semua status"
+                />
+                <FilterSelect
+                  name="sheetsStatus"
+                  label="Google Sheets"
+                  value={filters.sheetsStatus ?? ""}
+                  options={[{ value: "needs_review", label: "Perlu ditinjau" }]}
+                  allLabel="Semua pengiriman"
+                />
+              </div>
+            </details>
+          </CollapsibleFilters>
           {activeFilters.length > 0 && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {activeFilters.map((filter) => (

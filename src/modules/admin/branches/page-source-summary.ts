@@ -23,6 +23,7 @@ export function getPageSourceSummary({
     isActive: boolean;
     activeFrom: Date | null;
     activeUntil: Date | null;
+    bannerPath: string | null;
   }[];
   gallery: { isActive: boolean }[];
   activeCtaCount: number;
@@ -42,9 +43,11 @@ export function getPageSourceSummary({
   faqs: { isActive: boolean }[];
   activeLinkCount: number;
 }): PageSourceSummaryItem[] {
+  // The public page shows a campaign only with its banner image.
   const eligibleCampaigns = campaigns.filter(
     (campaign) =>
       campaign.isActive &&
+      Boolean(campaign.bannerPath) &&
       (!campaign.activeFrom || campaign.activeFrom <= now) &&
       (!campaign.activeUntil || campaign.activeUntil >= now),
   );

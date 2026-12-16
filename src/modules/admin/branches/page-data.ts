@@ -243,6 +243,14 @@ export async function getBranchPageSettings(id: string) {
   const initialBlocks = initialPageBuilderBlocks({
     draftBlocks,
     publishedBlocks,
+    // Branch creation leaves an empty, unpublished layout row as the marker.
+    newPage:
+      builderLayouts.length > 0 &&
+      !builderLayouts[0].isPublished &&
+      Array.isArray(builderLayouts[0].draftBlocks) &&
+      builderLayouts[0].draftBlocks.length === 0 &&
+      Array.isArray(builderLayouts[0].publishedBlocks) &&
+      builderLayouts[0].publishedBlocks.length === 0,
     legacyBlocks: legacyBuilderBlocks,
     sections: sections.flatMap((section) =>
       isBranchSectionKey(section.sectionKey)

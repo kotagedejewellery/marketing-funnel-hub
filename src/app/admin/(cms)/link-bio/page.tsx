@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import {
@@ -16,6 +17,8 @@ import { getAllBranches } from "@/modules/admin/branches/data";
 
 /** Search appears once the list is longer than a screen of rows. */
 const searchThreshold = 6;
+
+export const metadata: Metadata = { title: "Halaman Link Bio" };
 
 export default async function LinkBioPagesPage({
   searchParams,

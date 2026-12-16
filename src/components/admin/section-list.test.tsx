@@ -67,4 +67,36 @@ describe("SectionList", () => {
       within(gallery).getByRole("button", { name: "Simpan" }),
     ).toHaveAttribute("value", "settings");
   });
+
+  it("notes that list titles only reach pages made before they were dropped", () => {
+    render(
+      <SectionList
+        sections={[
+          {
+            id: "products-row",
+            sectionKey: "products",
+            label: "Tombol WhatsApp",
+            publicTitle: "Pilih produk",
+            isActive: true,
+            spacingAfter: "normal",
+            showDivider: false,
+          },
+          ...sections,
+        ]}
+      />,
+    );
+    const products = screen.getByRole("listitem", { name: "Tombol WhatsApp" });
+    fireEvent.click(within(products).getByRole("button", { name: "Atur" }));
+    expect(
+      within(products).getByLabelText("Judul publik Tombol WhatsApp"),
+    ).toHaveAccessibleDescription(
+      "Hanya berlaku untuk halaman lama. Halaman cabang baru tidak memakai judul daftar ini.",
+    );
+
+    const gallery = screen.getByRole("listitem", { name: "Galeri Produk" });
+    fireEvent.click(within(gallery).getByRole("button", { name: "Atur" }));
+    expect(
+      within(gallery).getByLabelText("Judul publik Galeri Produk"),
+    ).not.toHaveAccessibleDescription();
+  });
 });

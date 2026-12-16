@@ -18,6 +18,14 @@ type Section = {
 
 const sectionSupportsLayout = (sectionKey: string) => sectionKey !== "footer";
 
+// New branch pages start without these list-title blocks (see
+// initialPageBuilderBlocks), so their titles only reach older pages.
+const legacyListTitleKeys = new Set([
+  "products",
+  "secondary_links",
+  "social_links",
+]);
+
 const pillClass =
   "min-h-11 cursor-pointer rounded-full border border-border bg-card px-3 text-sm sm:px-4 font-semibold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -54,6 +62,9 @@ export function SectionList({ sections }: { sections: Section[] }) {
         <ul className="divide-y divide-border">
           {sections.map((section, index) => {
             const hasTitle = sectionSupportsPublicTitle(section.sectionKey);
+            const isLegacyListTitle = legacyListTitleKeys.has(
+              section.sectionKey,
+            );
             const hasLayout = sectionSupportsLayout(section.sectionKey);
             const isOpen = openId === section.id;
             const labelId = `section-${section.id}`;
@@ -137,16 +148,32 @@ export function SectionList({ sections }: { sections: Section[] }) {
                       className="mt-4 grid gap-4 rounded-xl bg-secondary p-4 sm:ml-11 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
                     >
                       {hasTitle ? (
-                        <label className="block text-sm font-semibold">
-                          <span>Judul publik {section.label}</span>
-                          <input
-                            name="publicTitle"
-                            defaultValue={section.publicTitle ?? ""}
-                            maxLength={160}
-                            placeholder="Kosongkan untuk tanpa judul"
-                            className="mt-1 min-h-11 w-full rounded-lg border border-border bg-card px-3 font-normal"
-                          />
-                        </label>
+                        <div>
+                          <label className="block text-sm font-semibold">
+                            <span>Judul publik {section.label}</span>
+                            <input
+                              name="publicTitle"
+                              defaultValue={section.publicTitle ?? ""}
+                              maxLength={160}
+                              placeholder="Kosongkan untuk tanpa judul"
+                              aria-describedby={
+                                isLegacyListTitle
+                                  ? `${panelId}-legacy`
+                                  : undefined
+                              }
+                              className="mt-1 min-h-11 w-full rounded-lg border border-border bg-card px-3 font-normal"
+                            />
+                          </label>
+                          {isLegacyListTitle && (
+                            <p
+                              id={`${panelId}-legacy`}
+                              className="mt-1 text-xs leading-5 text-muted-foreground"
+                            >
+                              Hanya berlaku untuk halaman lama. Halaman cabang
+                              baru tidak memakai judul daftar ini.
+                            </p>
+                          )}
+                        </div>
                       ) : (
                         <span className="hidden sm:block" />
                       )}

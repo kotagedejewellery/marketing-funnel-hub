@@ -1706,6 +1706,56 @@ describe("BranchPageBuilder", () => {
     );
   });
 
+  it("adds a new block above the footer so the footer stays last", async () => {
+    actions.savePageBuilder.mockResolvedValue({ ok: true, message: "" });
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "rich_text",
+            text: "Halo",
+            width: "full",
+            isVisible: true,
+          },
+          {
+            id: "9c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "footer",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [{ sectionKey: "footer", label: "Footer" }],
+          products: [],
+          links: [],
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    addFromLibrary("Pemisah");
+
+    await waitFor(
+      () =>
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
+          "branch-1",
+          [
+            expect.objectContaining({ type: "rich_text" }),
+            expect.objectContaining({ type: "spacer" }),
+            expect.objectContaining({ sectionKey: "footer" }),
+          ],
+          null,
+        ),
+      { timeout: 1_500 },
+    );
+  });
+
   it("shows each block's chosen look on the edit canvas", () => {
     render(
       <BranchPageBuilder
@@ -1831,6 +1881,64 @@ describe("BranchPageBuilder", () => {
         ),
       { timeout: 1_500 },
     );
+  });
+
+  it("brings a phone user to the settings of the block they pick and back", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("max-width"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    try {
+      render(
+        <BranchPageBuilder
+          branchId="branch-1"
+          branchName="KGJ Pusat"
+          initialBlocks={[
+            {
+              id: "6f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+              type: "rich_text",
+              text: "Halo",
+              width: "full",
+              isVisible: true,
+            },
+            {
+              id: "7f16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+              type: "rich_text",
+              text: "Koleksi baru",
+              width: "full",
+              isVisible: true,
+            },
+          ]}
+          catalog={{
+            sections: [],
+            products: [],
+            links: [],
+            sourceSummary: [],
+          }}
+          dataTools={emptyDataTools}
+          preview={null}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Koleksi baru/ }));
+      expect(
+        screen.getByRole("heading", { name: "Pengaturan blok" }),
+      ).toHaveFocus();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Kembali ke kanvas" }),
+      );
+      expect(
+        screen.getByRole("button", { name: /Koleksi baru/ }),
+      ).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("opens the profile and link content of a block right in its settings", () => {
@@ -2343,7 +2451,7 @@ describe("BranchPageBuilder", () => {
       ),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Pengaturan situs" }),
+      screen.getByRole("link", { name: "Standar & Template KGJ" }),
     ).toHaveAttribute("href", "/admin/settings");
   });
 

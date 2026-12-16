@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import * as z from "zod";
@@ -9,6 +10,8 @@ import { getBranch } from "@/modules/admin/branches/data";
 import { loadBranchPublicContent } from "@/modules/public-content/data";
 
 export const runtime = "nodejs";
+
+export const metadata: Metadata = { title: "Pratinjau Link Bio" };
 
 export default async function AdminLinkBioPreview({
   params,

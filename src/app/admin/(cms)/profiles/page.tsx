@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { asc } from "drizzle-orm";
 
 import { ProfileForm } from "@/components/admin/profile-form";
@@ -7,6 +8,8 @@ import { StatusBadge } from "@/components/admin/status-badge";
 import { getDatabase } from "@/lib/db/client";
 import { adminProfiles } from "@/lib/db/schema";
 import { requireTechnicalAdmin } from "@/modules/admin/access";
+
+export const metadata: Metadata = { title: "Profil admin" };
 
 export default async function ProfilesPage() {
   await requireTechnicalAdmin();

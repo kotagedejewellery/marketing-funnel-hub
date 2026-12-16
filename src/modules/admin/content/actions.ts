@@ -13,7 +13,7 @@ import {
 import { requireAdmin } from "@/modules/admin/access";
 import { sectionSupportsPublicTitle } from "@/modules/admin/branches/page-validation";
 
-import { sectionActionSchema, settingsSchema } from "./validation";
+import { sectionActionSchema, settingsSchemaFor } from "./validation";
 
 type ActionState = {
   message: string;
@@ -26,7 +26,12 @@ export async function saveSiteSettings(
   formData: FormData,
 ): Promise<ActionState> {
   const profile = await requireAdmin();
-  const parsed = settingsSchema.safeParse(Object.fromEntries(formData));
+  const { scope, ...values } = Object.fromEntries(formData);
+  const schema = settingsSchemaFor(scope);
+  if (!schema) {
+    return { message: "Bagian pengaturan tidak dikenal.", errors: {} };
+  }
+  const parsed = schema.safeParse(values);
   if (!parsed.success) {
     return {
       message: "Periksa kembali isian yang ditandai.",
@@ -39,7 +44,7 @@ export async function saveSiteSettings(
     };
   }
 
-  const input = parsed.data;
+  const input: Partial<typeof siteSettings.$inferInsert> = parsed.data;
   const db = getDatabase();
   if (input.defaultLinkBioBranchId) {
     const [branch] = await db
