@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq, max, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, max, ne, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -26,9 +26,11 @@ import {
 import { serverEnv } from "@/lib/env/server";
 import { deletePublicAsset, deletePublicAssetTree } from "@/lib/media/server";
 import { requireAdmin } from "@/modules/admin/access";
+import { initialPageBuilderBlocks } from "@/modules/page-builder/initial-blocks";
 import { pageBuilderBlocksSchema } from "@/modules/page-builder/schema";
 
 import { branchDeletionBlockReason } from "./deletion";
+import { branchSectionKeys } from "./page-validation";
 import {
   branchValuesFromTemplate,
   copyTemplateRowsIntoBranch,
@@ -145,11 +147,39 @@ export async function saveBranch(
         .values(createValues)
         .returning({ id: branches.id });
       const copied = await copyTemplateRowsIntoBranch(tx, created.id);
-      // An empty, unpublished layout marks the page as new, so the builder
-      // starts it without list-title blocks. Public rendering ignores it.
-      await tx
-        .insert(branchPageBuilderLayouts)
-        .values({ branchId: created.id });
+      // A new page goes live with the same layout its builder starts from
+      // (no list-title blocks), so visitors and the preview match the canvas
+      // before the first edit. Buttons and links are placed when added.
+      const copiedSections = await tx
+        .select({
+          id: contentSections.id,
+          sectionKey: contentSections.sectionKey,
+          isActive: contentSections.isActive,
+        })
+        .from(contentSections)
+        .where(eq(contentSections.branchId, created.id))
+        .orderBy(asc(contentSections.sortOrder), asc(contentSections.id));
+      const startingBlocks = initialPageBuilderBlocks({
+        draftBlocks: [],
+        publishedBlocks: [],
+        legacyBlocks: [],
+        sections: copiedSections.flatMap((section) => {
+          const sectionKey = branchSectionKeys.find(
+            (key) => key === section.sectionKey,
+          );
+          return sectionKey ? [{ ...section, sectionKey }] : [];
+        }),
+        assignments: [],
+        links: [],
+        newPage: true,
+      });
+      await tx.insert(branchPageBuilderLayouts).values({
+        branchId: created.id,
+        draftBlocks: startingBlocks,
+        publishedBlocks: startingBlocks,
+        isPublished: startingBlocks.length > 0,
+        publishedAt: startingBlocks.length > 0 ? new Date() : null,
+      });
       await tx.insert(auditLogs).values({
         adminId: profile.id,
         action: "create",

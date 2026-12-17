@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("redirects the deployment root to the Admin CMS in a real browser", async ({
+// Without a chosen main branch page, the deployment root lists the active
+// branches for visitors instead of sending them to the CMS login.
+test("shows the branch directory at the deployment root in a real browser", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -15,10 +17,13 @@ test("redirects the deployment root to the Admin CMS in a real browser", async (
   const response = await page.goto("/");
 
   expect(response?.ok()).toBe(true);
-  await expect(page).toHaveURL(/\/admin\/login$/);
-  await expect(page).toHaveTitle("Kotagede Jewellery | Link Bio Cabang");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveTitle("Pilih cabang | Kotagede Jewellery");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Selamat datang kembali." }),
+    page.getByRole("heading", {
+      level: 1,
+      name: "Pilih cabang Kotagede Jewellery",
+    }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: /WhatsApp/i })).toHaveCount(0);
   expect(
@@ -39,15 +44,15 @@ test("does not send a business event from the deployment root", async ({
       eventRequests.push(request.url());
   });
 
-  await page.goto(
-    "/?utm_source=instagram&utm_medium=paid_social&utm_campaign=wedding_september&utm_content=video_a",
-  );
-  expect(eventRequests).toHaveLength(0);
-
-  await expect(page).toHaveURL(/\/admin\/login$/);
+  const query =
+    "?utm_source=instagram&utm_medium=paid_social&utm_campaign=wedding_september&utm_content=video_a";
+  await page.goto(`/${query}`);
   await expect(
-    page.getByRole("heading", { name: "Selamat datang kembali." }),
+    page.getByRole("heading", { name: "Pilih cabang Kotagede Jewellery" }),
   ).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  expect(page.url().endsWith(query)).toBe(true);
   expect(eventRequests).toHaveLength(0);
 });
 

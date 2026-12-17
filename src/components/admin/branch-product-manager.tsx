@@ -8,6 +8,7 @@ import {
   useAddPageDataToCanvas,
   useIsPageDataOnCanvas,
   usePageDataManager,
+  usePlacingAction,
 } from "@/components/admin/page-data-manager-context";
 import { ProductForm } from "@/components/admin/product-form";
 import {
@@ -258,11 +259,14 @@ function AddExistingProductForm({
   branchId: string;
   products: BranchProduct[];
 }) {
-  const [state, action, pending] = useActionState(addExistingProductToBranch, {
-    message: "",
-    errors: {},
-    ok: false,
-  });
+  const [state, action, pending] = useActionState(
+    usePlacingAction(addExistingProductToBranch),
+    {
+      message: "",
+      errors: {},
+      ok: false,
+    },
+  );
 
   return (
     <form action={action} className="mt-5 space-y-5">
@@ -303,11 +307,14 @@ function AddExistingProductForm({
 }
 
 function CreateBranchProductForm({ branchId }: { branchId: string }) {
-  const [state, action, pending] = useActionState(createProductForBranch, {
-    message: "",
-    errors: {},
-    ok: false,
-  });
+  const [state, action, pending] = useActionState(
+    usePlacingAction(createProductForBranch),
+    {
+      message: "",
+      errors: {},
+      ok: false,
+    },
+  );
 
   return (
     <form action={action} className="mt-5 space-y-5">

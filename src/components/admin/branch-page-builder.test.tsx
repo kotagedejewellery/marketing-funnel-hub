@@ -11,7 +11,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BranchPageBuilder } from "./branch-page-builder";
 import { FormDialog } from "./form-dialog";
-import { useAddPageDataToCanvas } from "./page-data-manager-context";
+import {
+  useAddPageDataToCanvas,
+  usePlaceNewPageDataOnCanvas,
+} from "./page-data-manager-context";
 
 const actions = vi.hoisted(() => ({
   activateBranchSection: vi.fn(),
@@ -49,6 +52,23 @@ function AddCincinFromSource() {
       }
     >
       Tambahkan Cincin ke kanvas
+    </button>
+  );
+}
+
+function CreateGelangFromSource() {
+  const placeWhenReady = usePlaceNewPageDataOnCanvas();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        placeWhenReady?.({
+          type: "product_cta",
+          assignmentId: "5b16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+        })
+      }
+    >
+      Buat tombol Gelang
     </button>
   );
 }
@@ -304,7 +324,7 @@ describe("BranchPageBuilder", () => {
           links: [],
           sourceSummary: [
             { id: "gallery", label: "Galeri produk", detail: "2 aktif" },
-            { id: "cta", label: "CTA WhatsApp", detail: "1 aktif" },
+            { id: "cta", label: "Tombol WhatsApp", detail: "1 aktif" },
           ],
         }}
         dataTools={{
@@ -580,13 +600,13 @@ describe("BranchPageBuilder", () => {
           products: [],
           links: [],
           sourceSummary: [
-            { id: "cta", label: "CTA WhatsApp", detail: "1 aktif" },
+            { id: "cta", label: "Tombol WhatsApp", detail: "1 aktif" },
             { id: "gallery", label: "Galeri produk", detail: "2 aktif" },
           ],
         }}
         dataTools={{
           ...emptyDataTools,
-          cta: <button type="button">Atur CTA WhatsApp</button>,
+          cta: <button type="button">Atur tombol WhatsApp</button>,
           gallery: <button type="button">Atur galeri produk</button>,
         }}
         preview={null}
@@ -597,10 +617,12 @@ describe("BranchPageBuilder", () => {
       screen.queryByRole("button", { name: /Atur Pengaturan section/i }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Atur CTA WhatsApp/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Atur tombol WhatsApp/i }),
+    );
 
     const sourceDataTitle = screen.getByRole("heading", {
-      name: "Atur CTA WhatsApp",
+      name: "Atur tombol WhatsApp",
     });
     expect(sourceDataTitle).toBeVisible();
     expect(sourceDataTitle).toHaveFocus();
@@ -698,7 +720,7 @@ describe("BranchPageBuilder", () => {
 
     expect(screen.queryByText("Nama sistem")).not.toBeInTheDocument();
     expect(screen.getByText("Jenis jawaban")).toBeVisible();
-    expect(screen.getByLabelText("CTA WhatsApp tujuan")).toHaveValue(
+    expect(screen.getByLabelText("Tombol WhatsApp tujuan")).toHaveValue(
       "assignment-1",
     );
     expect(screen.getByRole("option", { name: "Cincin" })).toBeVisible();
@@ -962,7 +984,7 @@ describe("BranchPageBuilder", () => {
 
     addFromLibrary("Tombol WhatsApp");
     expect(
-      screen.getByRole("heading", { name: "Atur CTA WhatsApp" }),
+      screen.getByRole("heading", { name: "Atur tombol WhatsApp" }),
     ).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Tambahkan Cincin ke kanvas" }),
@@ -973,6 +995,113 @@ describe("BranchPageBuilder", () => {
     expect(
       screen.getByRole("heading", { name: "Atur tautan & sosial" }),
     ).toBeVisible();
+  });
+
+  it("marks a section block whose data is empty as not shown yet", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "7c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "section",
+            sectionKey: "gallery",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [{ sectionKey: "gallery", label: "Galeri Produk" }],
+          products: [],
+          links: [],
+          sourceSummary: [
+            {
+              id: "gallery",
+              label: "Galeri produk",
+              detail: "0 aktif",
+              ready: false,
+            },
+          ],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent(
+      "Belum tampil: belum ada foto galeri aktif.",
+    );
+    expect(
+      screen.getByText("1 blok belum tampil di halaman publik."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Perbaiki Galeri Produk" }),
+    ).toBeVisible();
+  });
+
+  it("places a button created in the drawer on the canvas once its data arrives", async () => {
+    actions.savePageBuilder.mockResolvedValue({ ok: true, message: "" });
+    const footer = {
+      id: "9c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+      type: "section" as const,
+      sectionKey: "footer" as const,
+      width: "full" as const,
+      isVisible: true,
+    };
+    const catalog = (withGelang: boolean) => ({
+      sections: [{ sectionKey: "footer", label: "Footer" }],
+      products: withGelang
+        ? [
+            {
+              id: "product-2",
+              name: "Gelang",
+              assignment: { id: "5b16a3d0-89d1-4f91-b982-b0a1dcf6a4d4" },
+            },
+          ]
+        : [],
+      links: [],
+      sourceSummary: [],
+    });
+    const props = {
+      branchId: "branch-1",
+      branchName: "KGJ Pusat",
+      initialBlocks: [footer],
+      dataTools: { ...emptyDataTools, cta: <CreateGelangFromSource /> },
+      preview: null,
+    };
+    const { rerender } = render(
+      <BranchPageBuilder {...props} catalog={catalog(false)} />,
+    );
+
+    addFromLibrary("Tombol WhatsApp");
+    fireEvent.click(screen.getByRole("button", { name: "Buat tombol Gelang" }));
+
+    rerender(<BranchPageBuilder {...props} catalog={catalog(true)} />);
+
+    expect(
+      screen.getByRole("heading", { name: "Atur tombol WhatsApp" }),
+    ).toBeVisible();
+    await waitFor(
+      () =>
+        expect(actions.savePageBuilder).toHaveBeenCalledWith(
+          "branch-1",
+          [
+            expect.objectContaining({
+              type: "product_cta",
+              assignmentId: "5b16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            }),
+            expect.objectContaining({ sectionKey: "footer" }),
+          ],
+          null,
+        ),
+      { timeout: 1_500 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tutup" }));
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Gelang");
+    expect(items[1]).toHaveTextContent("Footer");
   });
 
   it("returns to the selected canvas block after adding data from its manager", async () => {
@@ -999,7 +1128,7 @@ describe("BranchPageBuilder", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Semua data halaman" }));
-    fireEvent.click(screen.getByRole("button", { name: /^CTA WhatsApp/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tombol WhatsApp/ }));
     fireEvent.click(
       screen.getByRole("button", { name: "Tambahkan Cincin ke kanvas" }),
     );
@@ -1045,7 +1174,7 @@ describe("BranchPageBuilder", () => {
         catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
         dataTools={{
           ...emptyDataTools,
-          cta: <button type="button">Atur CTA WhatsApp</button>,
+          cta: <button type="button">Atur tombol WhatsApp</button>,
         }}
         preview={null}
       />,
@@ -1059,7 +1188,7 @@ describe("BranchPageBuilder", () => {
     fireEvent.click(formTile);
 
     expect(
-      screen.getByRole("heading", { name: "Atur CTA WhatsApp" }),
+      screen.getByRole("heading", { name: "Atur tombol WhatsApp" }),
     ).toBeVisible();
     expect(screen.queryByText("Konsultasi")).not.toBeInTheDocument();
   });
@@ -1073,7 +1202,7 @@ describe("BranchPageBuilder", () => {
         catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
         dataTools={{
           ...emptyDataTools,
-          cta: <button type="button">Atur CTA WhatsApp</button>,
+          cta: <button type="button">Atur tombol WhatsApp</button>,
         }}
         preview={null}
       />,
@@ -1119,7 +1248,7 @@ describe("BranchPageBuilder", () => {
 
     expect(
       screen.getByText(
-        "CTA saat ini: Cincin. Ubah jika form ditujukan ke CTA lain.",
+        "Tombol saat ini: Cincin. Ubah jika form ditujukan ke tombol lain.",
       ),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "Tampilan" }));
@@ -1464,18 +1593,20 @@ describe("BranchPageBuilder", () => {
         catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
         dataTools={{
           ...emptyDataTools,
-          cta: <button type="button">Atur CTA WhatsApp</button>,
+          cta: <button type="button">Atur tombol WhatsApp</button>,
         }}
         preview={null}
       />,
     );
 
     expect(
-      screen.getByText("CTA WhatsApp tujuan belum tersedia."),
+      screen.getByText("Tombol WhatsApp tujuan belum tersedia."),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Atur CTA WhatsApp" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Atur tombol WhatsApp" }),
+    );
     expect(
-      screen.getByRole("heading", { name: "Atur CTA WhatsApp" }),
+      screen.getByRole("heading", { name: "Atur tombol WhatsApp" }),
     ).toBeVisible();
   });
 
@@ -1526,9 +1657,9 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
-    expect(screen.getByLabelText("CTA WhatsApp tujuan")).toHaveValue("");
+    expect(screen.getByLabelText("Tombol WhatsApp tujuan")).toHaveValue("");
     expect(
-      screen.getByRole("option", { name: "Pilih CTA WhatsApp tujuan" }),
+      screen.getByRole("option", { name: "Pilih tombol WhatsApp tujuan" }),
     ).toBeVisible();
   });
 
@@ -2560,7 +2691,7 @@ describe("BranchPageBuilder", () => {
       screen.getByText("1 blok belum tampil di halaman publik."),
     ).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "CTA WhatsApp tidak aktif. Atur data terkait.",
+      "Tombol WhatsApp tidak aktif. Atur data terkait.",
     );
 
     fireEvent.click(screen.getByLabelText("Tampilkan blok"));

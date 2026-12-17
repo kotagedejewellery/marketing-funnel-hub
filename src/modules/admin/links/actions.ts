@@ -16,6 +16,8 @@ type ActionState = {
   message: string;
   errors: Record<string, string>;
   ok?: boolean;
+  /** A new active branch link, for the builder to place on its canvas. */
+  placeOnCanvas?: { type: "link"; linkId: string };
 };
 
 export async function saveLink(
@@ -150,7 +152,16 @@ export async function saveLink(
   if (branchId) revalidatePath(`/admin/branches/${branchId}/link-bio`);
   revalidatePath("/admin/links");
   if (formData.get("stayOnPage") === "1") {
-    return { message: "Tautan berhasil disimpan.", errors: {}, ok: true };
+    return {
+      message: "Tautan berhasil disimpan.",
+      errors: {},
+      ok: true,
+      ...(!input.id &&
+        branchId &&
+        input.isActive && {
+          placeOnCanvas: { type: "link" as const, linkId: savedId },
+        }),
+    };
   }
   redirect(
     branchId

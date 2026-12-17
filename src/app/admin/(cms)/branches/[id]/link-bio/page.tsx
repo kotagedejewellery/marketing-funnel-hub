@@ -100,6 +100,35 @@ export default async function BranchLinkBioPage({
     (product) => product.isActive && product.assignment?.isActive,
   );
   const activeLinks = links.filter((link) => link.isActive);
+  // A builder page shows an active button or link only once it is placed.
+  const liveBlocks = builderLayout.isPublished
+    ? builderLayout.publishedBlocks.filter((block) => block.isVisible)
+    : null;
+  const activeAssignmentIds = new Set(
+    activeProducts.flatMap((product) =>
+      product.assignment ? [product.assignment.id] : [],
+    ),
+  );
+  const activeLinkIds = new Set(activeLinks.map((link) => link.id));
+  const ctaOnPageCount = liveBlocks
+    ? new Set(
+        liveBlocks.flatMap((block) =>
+          block.type === "product_cta" &&
+          activeAssignmentIds.has(block.assignmentId)
+            ? [block.assignmentId]
+            : [],
+        ),
+      ).size
+    : undefined;
+  const linkOnPageCount = liveBlocks
+    ? new Set(
+        liveBlocks.flatMap((block) =>
+          block.type === "link" && activeLinkIds.has(block.linkId)
+            ? [block.linkId]
+            : [],
+        ),
+      ).size
+    : undefined;
   const liveCampaign = pickLiveCampaign(campaigns, new Date());
   const logoField = (
     <MediaUploadField
@@ -197,6 +226,7 @@ export default async function BranchLinkBioPage({
             campaigns,
             gallery,
             activeCtaCount: activeProducts.length,
+            ctaOnPageCount,
             reviewSource: reviewSource
               ? {
                   ...reviewSource,
@@ -209,6 +239,7 @@ export default async function BranchLinkBioPage({
             reviews,
             faqs,
             activeLinkCount: activeLinks.length,
+            linkOnPageCount,
           }),
         }}
         dataTools={{
@@ -257,7 +288,7 @@ export default async function BranchLinkBioPage({
           cta: (
             <FormDialog
               title="Tombol WhatsApp"
-              triggerLabel="Atur CTA WhatsApp"
+              triggerLabel="Atur tombol WhatsApp"
               refreshBuilderData
               dataTool="cta"
             >

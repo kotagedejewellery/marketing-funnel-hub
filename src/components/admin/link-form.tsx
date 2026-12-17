@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 
 import { FormFeedback } from "@/components/admin/admin-toast";
+import { usePlacingAction } from "@/components/admin/page-data-manager-context";
 import { saveLink } from "@/modules/admin/links/actions";
 import {
   metaCtaEventNames,
@@ -37,7 +38,7 @@ export function LinkForm({
   stayOnPage?: boolean;
   canManageMeta?: boolean;
 }) {
-  const [state, action, pending] = useActionState(saveLink, {
+  const [state, action, pending] = useActionState(usePlacingAction(saveLink), {
     message: "",
     errors: {},
   });

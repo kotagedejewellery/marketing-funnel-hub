@@ -57,7 +57,12 @@ type Catalog = {
   }[];
   products: { id: string; name: string; assignment: { id: string } | null }[];
   links: { id: string; label: string }[];
-  sourceSummary: { id: string; label: string; detail: string }[];
+  sourceSummary: {
+    id: string;
+    label: string;
+    detail: string;
+    ready?: boolean;
+  }[];
 };
 
 type PageDataAction = PageDataSelection & {
@@ -92,7 +97,7 @@ const pageDataRows: { tool: PageDataToolKey; label: string }[] = [
   { tool: "identity", label: "Profil & logo" },
   { tool: "campaigns", label: "Konten unggulan" },
   { tool: "gallery", label: "Galeri produk" },
-  { tool: "cta", label: "CTA WhatsApp" },
+  { tool: "cta", label: "Tombol WhatsApp" },
   { tool: "links", label: "Tautan & sosial" },
   { tool: "faq", label: "FAQ" },
   { tool: "reviews", label: "Ulasan Google" },
@@ -137,7 +142,7 @@ const sectionDataContexts: Record<
     actions: [{ tool: "campaigns", label: "Konten unggulan" }],
   },
   gallery: { actions: [{ tool: "gallery", label: "Galeri produk" }] },
-  products: { actions: [{ tool: "cta", label: "CTA WhatsApp" }] },
+  products: { actions: [{ tool: "cta", label: "Tombol WhatsApp" }] },
   google_reviews: { actions: [{ tool: "reviews", label: "Ulasan Google" }] },
   faq: { actions: [{ tool: "faq", label: "FAQ" }] },
   secondary_links: { actions: [{ tool: "links", label: "Tautan & sosial" }] },
@@ -320,8 +325,17 @@ export function BranchPageBuilder({
     (block) =>
       block.isVisible &&
       (incompleteBlockMessages.has(block.id) ||
-        sourceReferenceIssue(block, catalog)),
+        sourceReferenceIssue(block, catalog) ||
+        emptySectionIssue(block, catalog)),
   ).length;
+  // With nothing else to repair, point at the first section without data.
+  const emptyDataBlock = blocks.find(
+    (block) => block.isVisible && emptySectionIssue(block, catalog),
+  );
+  const repairBlock = hiddenIssue ? issueBlock : emptyDataBlock;
+  const repairIssue =
+    hiddenIssue ??
+    (emptyDataBlock ? emptySectionIssue(emptyDataBlock, catalog) : null);
   const hasActiveProductCta = catalog.products.some(
     (product) => product.assignment,
   );
@@ -581,6 +595,36 @@ export function BranchPageBuilder({
     closeSourceDataForCanvas(id);
   }
 
+  // Data created in a drawer manager arrives in the catalog only after the
+  // builder data refreshes; place it then, so the canvas never references
+  // something it cannot name yet.
+  const pendingPlacementsRef = useRef<PageDataCanvasBlock[]>([]);
+  function isInCatalog(block: PageDataCanvasBlock) {
+    return block.type === "product_cta"
+      ? catalog.products.some(
+          (product) => product.assignment?.id === block.assignmentId,
+        )
+      : catalog.links.some((link) => link.id === block.linkId);
+  }
+  function placeOnCanvas(block: PageDataCanvasBlock) {
+    if (!isPageDataBlockOnCanvas(block))
+      add({ ...block, width: "full", isVisible: true });
+  }
+  function placePageDataBlockWhenReady(block: PageDataCanvasBlock) {
+    if (isInCatalog(block)) placeOnCanvas(block);
+    else pendingPlacementsRef.current.push(block);
+  }
+  useEffect(() => {
+    const ready = pendingPlacementsRef.current.filter(isInCatalog);
+    if (!ready.length) return;
+    pendingPlacementsRef.current = pendingPlacementsRef.current.filter(
+      (block) => !ready.includes(block),
+    );
+    ready.forEach(placeOnCanvas);
+    // Only a refreshed catalog can make a pending placement ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog]);
+
   function isPageDataBlockOnCanvas(block: PageDataCanvasBlock) {
     return blocks.some(
       (item) =>
@@ -759,7 +803,7 @@ export function BranchPageBuilder({
         return;
       case "form":
         if (!hasActiveProductCta) {
-          setMessage("Tambahkan CTA WhatsApp aktif sebelum membuat form.");
+          setMessage("Tambahkan tombol WhatsApp aktif sebelum membuat form.");
           openDataFromLibrary("cta");
           return;
         }
@@ -1020,26 +1064,26 @@ export function BranchPageBuilder({
                 <span className="font-semibold text-foreground">
                   {hiddenBlockCount} blok belum tampil di halaman publik.
                 </span>{" "}
-                {hiddenIssue && issueBlock && (
+                {repairIssue && repairBlock && (
                   <>
-                    {label(issueBlock, catalog)}: {hiddenIssue}
+                    {label(repairBlock, catalog)}: {repairIssue}
                   </>
                 )}
               </p>
             )}
-            {hiddenBlockCount > 0 && hiddenIssue && issueBlock && (
+            {hiddenBlockCount > 0 && repairIssue && repairBlock && (
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedId(issueBlock.id);
+                  setSelectedId(repairBlock.id);
                   if (
                     !referenceIssue &&
-                    issueBlock.type === "form" &&
+                    repairBlock.type === "form" &&
                     validationIssue?.path.includes("googleSheets")
                   ) {
-                    repairFormIdRef.current = issueBlock.id;
+                    repairFormIdRef.current = repairBlock.id;
                     setInspectorTab({
-                      blockId: issueBlock.id,
+                      blockId: repairBlock.id,
                       tab: "delivery",
                     });
                     setRepairRequest((current) => current + 1);
@@ -1052,7 +1096,7 @@ export function BranchPageBuilder({
                 }}
                 className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                Perbaiki {label(issueBlock, catalog)}
+                Perbaiki {label(repairBlock, catalog)}
               </button>
             )}
             {needsPrivacyUrl && (
@@ -1265,6 +1309,14 @@ export function BranchPageBuilder({
                               <span className="font-semibold text-destructive">
                                 Belum tampil:{" "}
                                 {incompleteBlockMessages.get(block.id)}
+                              </span>
+                            )}
+                          {block.isVisible &&
+                            !sourceReferenceIssue(block, catalog) &&
+                            emptySectionIssue(block, catalog) && (
+                              <span className="font-semibold text-destructive">
+                                Belum tampil:{" "}
+                                {emptySectionIssue(block, catalog)}
                               </span>
                             )}
                         </span>
@@ -1798,6 +1850,7 @@ export function BranchPageBuilder({
           onShowAll={() => setActiveDataSelection(null)}
           onSelect={setActiveDataSelection}
           onAddToCanvas={addPageDataBlock}
+          onPlaceWhenReady={placePageDataBlockWhenReady}
           isOnCanvas={isPageDataBlockOnCanvas}
           onClose={closeSourceData}
         />
@@ -2405,6 +2458,7 @@ function SourceDataDrawer({
   onShowAll,
   onSelect,
   onAddToCanvas,
+  onPlaceWhenReady,
   isOnCanvas,
   onClose,
 }: {
@@ -2415,6 +2469,7 @@ function SourceDataDrawer({
   onShowAll: () => void;
   onSelect: (selection: PageDataSelection) => void;
   onAddToCanvas: (block: PageDataCanvasBlock) => void;
+  onPlaceWhenReady: (block: PageDataCanvasBlock) => void;
   isOnCanvas: (block: PageDataCanvasBlock) => boolean;
   onClose: () => void;
 }) {
@@ -2490,6 +2545,7 @@ function SourceDataDrawer({
       selection={activeSelection}
       onSelect={onSelect}
       onAddToCanvas={onAddToCanvas}
+      onPlaceWhenReady={onPlaceWhenReady}
       isOnCanvas={isOnCanvas}
     >
       <div ref={portalRef} className="kgj-admin fixed inset-0 z-50">
@@ -2564,8 +2620,10 @@ function SourceDataDrawer({
                   </p>
                 )}
                 {/* The drawer title already names the manager, so its own
-                    card and heading flatten here (heading kept for readers). */}
-                <div className="[&>section]:mt-0 [&>section]:rounded-none [&>section]:bg-transparent [&>section]:p-0 [&>section]:sm:p-0 [&>section>div:first-child_h2]:sr-only">
+                    card and heading flatten here (heading kept for readers). Only
+                    the header's own heading: a dialog opened from that header
+                    keeps its visible title. */}
+                <div className="[&>section]:mt-0 [&>section]:rounded-none [&>section]:bg-transparent [&>section]:p-0 [&>section]:sm:p-0 [&>section>div:first-child>div>h2]:sr-only [&>section>div:first-child>h2]:sr-only">
                   {tools[activeTool]}
                 </div>
               </>
@@ -3179,7 +3237,7 @@ function FormEditor({
         {ctaProducts.length ? (
           <div>
             <label className="block">
-              CTA WhatsApp tujuan
+              Tombol WhatsApp tujuan
               <select
                 value={hasSelectedCta ? form.assignmentId : ""}
                 onChange={(event) =>
@@ -3189,7 +3247,7 @@ function FormEditor({
               >
                 {!hasSelectedCta && (
                   <option value="" disabled>
-                    Pilih CTA WhatsApp tujuan
+                    Pilih tombol WhatsApp tujuan
                   </option>
                 )}
                 {ctaProducts.map((product) => (
@@ -3201,24 +3259,26 @@ function FormEditor({
             </label>
             {selectedCta && (
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                CTA saat ini: {selectedCta.name}. Ubah jika form ditujukan ke
-                CTA lain.
+                Tombol saat ini: {selectedCta.name}. Ubah jika form ditujukan ke
+                tombol lain.
               </p>
             )}
           </div>
         ) : (
           <div className="border-y border-border py-4">
-            <p className="font-semibold">CTA WhatsApp tujuan belum tersedia.</p>
+            <p className="font-semibold">
+              Tombol WhatsApp tujuan belum tersedia.
+            </p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Tambahkan CTA WhatsApp aktif untuk cabang ini sebelum form dapat
-              digunakan.
+              Tambahkan tombol WhatsApp aktif untuk cabang ini sebelum form
+              dapat digunakan.
             </p>
             <button
               type="button"
               onClick={onManageCta}
               className="mt-3 min-h-11 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              Atur CTA WhatsApp
+              Atur tombol WhatsApp
             </button>
           </div>
         )}
@@ -6001,8 +6061,8 @@ function sourceReferenceIssue(block: PageBuilderBlock, catalog: Catalog) {
   ) {
     const target =
       block.type === "form"
-        ? `CTA WhatsApp untuk form ${block.title}`
-        : "CTA WhatsApp";
+        ? `Tombol WhatsApp untuk form ${block.title}`
+        : "Tombol WhatsApp";
     return `${target} tidak aktif. Atur data terkait.`;
   }
   if (
@@ -6018,6 +6078,32 @@ function sourceReferenceIssue(block: PageBuilderBlock, catalog: Catalog) {
   return null;
 }
 
+// Sections the public page leaves out while their data is empty.
+const emptySectionMessages: Partial<
+  Record<SectionBlock["sectionKey"], { summaryId: string; message: string }>
+> = {
+  campaign_banner: {
+    summaryId: "campaign",
+    message: "belum ada konten unggulan aktif dengan banner.",
+  },
+  gallery: { summaryId: "gallery", message: "belum ada foto galeri aktif." },
+  google_reviews: {
+    summaryId: "reviews",
+    message: "belum ada ulasan Google yang ditampilkan.",
+  },
+  faq: { summaryId: "faq", message: "belum ada FAQ aktif." },
+};
+
+function emptySectionIssue(block: PageBuilderBlock, catalog: Catalog) {
+  if (block.type !== "section") return null;
+  const empty = emptySectionMessages[block.sectionKey];
+  if (!empty) return null;
+  const summary = catalog.sourceSummary.find(
+    (item) => item.id === empty.summaryId,
+  );
+  return summary?.ready === false ? empty.message : null;
+}
+
 function sourceDataContext(
   block: PageBuilderBlock,
   catalog: Catalog,
@@ -6031,7 +6117,7 @@ function sourceDataContext(
       actions: [
         {
           tool: "cta",
-          label: product ? `CTA ${product.name}` : "CTA WhatsApp",
+          label: product ? `Tombol ${product.name}` : "Tombol WhatsApp",
           target: { kind: "assignment", id: block.assignmentId },
         },
       ],
@@ -6057,7 +6143,7 @@ function pageDataToolLabel(tool: PageDataToolKey) {
       identity: "Profil & logo",
       campaigns: "konten unggulan",
       gallery: "galeri produk",
-      cta: "CTA WhatsApp",
+      cta: "tombol WhatsApp",
       reviews: "ulasan Google",
       faq: "FAQ",
       links: "tautan & sosial",

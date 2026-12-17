@@ -192,7 +192,7 @@ afterEach(async () => {
 });
 
 describe("branch creation", () => {
-  it("marks a new page so its builder starts without list-title blocks", async () => {
+  it("publishes a new page's starting layout so visitors see the canvas", async () => {
     const db = getDatabase();
     const slug = `create-test-${randomUUID().slice(0, 8)}`;
     await db.insert(adminProfiles).values({
@@ -227,11 +227,16 @@ describe("branch creation", () => {
       })
       .from(branchPageBuilderLayouts)
       .where(eq(branchPageBuilderLayouts.branchId, created.id));
-    expect(layout).toEqual({
-      draftBlocks: [],
-      publishedBlocks: [],
-      isPublished: false,
-    });
+    expect(layout?.isPublished).toBe(true);
+    expect(layout?.draftBlocks).toEqual(layout?.publishedBlocks);
+    const sectionKeys = (
+      layout?.publishedBlocks as { type: string; sectionKey?: string }[]
+    ).map((block) => block.sectionKey);
+    expect(sectionKeys[0]).toBe("profile_logo");
+    expect(sectionKeys.at(-1)).toBe("footer");
+    expect(sectionKeys).not.toContain("products");
+    expect(sectionKeys).not.toContain("secondary_links");
+    expect(sectionKeys).not.toContain("social_links");
   });
 });
 

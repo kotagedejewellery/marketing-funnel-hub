@@ -243,7 +243,8 @@ export async function getBranchPageSettings(id: string) {
   const initialBlocks = initialPageBuilderBlocks({
     draftBlocks,
     publishedBlocks,
-    // Branch creation leaves an empty, unpublished layout row as the marker.
+    // Pages created on 16 Dec 2026 before creation started publishing the
+    // starting layout carry an empty, unpublished layout row as the marker.
     newPage:
       builderLayouts.length > 0 &&
       !builderLayouts[0].isPublished &&

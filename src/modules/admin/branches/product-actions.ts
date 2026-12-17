@@ -21,6 +21,8 @@ type ActionState = {
   message: string;
   errors: Record<string, string>;
   ok?: boolean;
+  /** The new WhatsApp button, for the builder to place on its canvas. */
+  placeOnCanvas?: { type: "product_cta"; assignmentId: string };
 };
 
 const addExistingProductSchema = z.object({
@@ -119,8 +121,9 @@ export async function addExistingProductToBranch(
     };
   }
 
+  let placedAssignmentId: string | undefined;
   try {
-    await db.transaction(async (tx) => {
+    placedAssignmentId = await db.transaction(async (tx) => {
       const [lastOrder] = await tx
         .select({ value: max(productBranches.sortOrder) })
         .from(productBranches)
@@ -166,6 +169,7 @@ export async function addExistingProductToBranch(
         entityId: productId,
         changes: { branchId },
       });
+      return assignmentId;
     });
   } catch {
     return {
@@ -179,6 +183,12 @@ export async function addExistingProductToBranch(
     message: "Tombol WhatsApp berhasil ditambahkan.",
     errors: {},
     ok: true,
+    ...(placedAssignmentId && {
+      placeOnCanvas: {
+        type: "product_cta" as const,
+        assignmentId: placedAssignmentId,
+      },
+    }),
   };
 }
 
@@ -238,8 +248,9 @@ export async function createProductForBranch(
     };
   }
 
+  let placedAssignmentId: string | undefined;
   try {
-    await db.transaction(async (tx) => {
+    placedAssignmentId = await db.transaction(async (tx) => {
       const [lastProductOrder, lastAssignmentOrder] = await Promise.all([
         tx.select({ value: max(products.sortOrder) }).from(products),
         tx
@@ -291,6 +302,7 @@ export async function createProductForBranch(
           changes: { branchId: input.branchId },
         },
       ]);
+      return createdAssignment?.id;
     });
   } catch {
     return {
@@ -304,6 +316,12 @@ export async function createProductForBranch(
     message: "Jenis produk dan tombol WhatsApp berhasil dibuat.",
     errors: {},
     ok: true,
+    ...(placedAssignmentId && {
+      placeOnCanvas: {
+        type: "product_cta" as const,
+        assignmentId: placedAssignmentId,
+      },
+    }),
   };
 }
 

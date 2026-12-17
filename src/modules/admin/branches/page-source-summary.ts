@@ -2,7 +2,16 @@ export type PageSourceSummaryItem = {
   id: string;
   label: string;
   detail: string;
+  /** false: the section this data fills renders nothing publicly yet. */
+  ready?: boolean;
 };
+
+// On a builder page an active item shows only once it is on the canvas.
+function readiness(active: number, onPage: number | undefined) {
+  return onPage === undefined || onPage >= active
+    ? `${active} siap tampil`
+    : `${active} aktif · ${onPage} di halaman`;
+}
 
 export function getPageSourceSummary({
   now,
@@ -15,6 +24,8 @@ export function getPageSourceSummary({
   reviews,
   faqs,
   activeLinkCount,
+  ctaOnPageCount,
+  linkOnPageCount,
 }: {
   now: Date;
   branchIsActive: boolean;
@@ -27,6 +38,8 @@ export function getPageSourceSummary({
   }[];
   gallery: { isActive: boolean }[];
   activeCtaCount: number;
+  /** Active buttons placed on a builder page; omit for a legacy page. */
+  ctaOnPageCount?: number;
   reviewSource: {
     isEnabled: boolean;
     minimumRating: number;
@@ -42,6 +55,8 @@ export function getPageSourceSummary({
   }[];
   faqs: { isActive: boolean }[];
   activeLinkCount: number;
+  /** Active links placed on a builder page; omit for a legacy page. */
+  linkOnPageCount?: number;
 }): PageSourceSummaryItem[] {
   // The public page shows a campaign only with its banner image.
   const eligibleCampaigns = campaigns.filter(
@@ -74,17 +89,19 @@ export function getPageSourceSummary({
       id: "campaign",
       label: "Konten unggulan",
       detail: `${eligibleCampaigns.length} siap tampil`,
+      ready: eligibleCampaigns.length > 0,
     },
     {
       id: "gallery",
       label: "Galeri produk",
       detail: `${gallery.filter((item) => item.isActive).length} aktif`,
+      ready: gallery.some((item) => item.isActive),
     },
     {
       id: "cta",
-      label: "CTA WhatsApp",
+      label: "Tombol WhatsApp",
       detail: branchIsActive
-        ? `${activeCtaCount} siap tampil`
+        ? readiness(activeCtaCount, ctaOnPageCount)
         : "Cabang nonaktif",
     },
     {
@@ -93,17 +110,19 @@ export function getPageSourceSummary({
       detail: reviewSource?.isEnabled
         ? `${visibleReviews.length} siap tampil`
         : "Tidak ditampilkan",
+      ready: Boolean(reviewSource?.isEnabled) && visibleReviews.length > 0,
     },
     {
       id: "faq",
       label: "FAQ",
       detail: `${faqs.filter((item) => item.isActive).length} aktif`,
+      ready: faqs.some((item) => item.isActive),
     },
     {
       id: "links",
       label: "Tautan & sosial",
       detail: branchIsActive
-        ? `${activeLinkCount} siap tampil`
+        ? readiness(activeLinkCount, linkOnPageCount)
         : "Cabang nonaktif",
     },
   ];
