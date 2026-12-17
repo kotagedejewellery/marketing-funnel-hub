@@ -48,7 +48,7 @@ export function PagePreview({
             rel="noopener noreferrer"
             className="text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
-            Buka lebih besar
+            Buka lebih besar<span className="sr-only"> (tab baru)</span>
           </a>
         </div>
       </div>

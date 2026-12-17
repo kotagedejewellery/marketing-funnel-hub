@@ -1,5 +1,11 @@
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -113,6 +119,61 @@ describe("FormResponseTable", () => {
     expect(screen.getAllByText("Nadia Putri")).not.toHaveLength(0);
     expect(screen.getAllByText("0812••••1234")).not.toHaveLength(0);
     expect(screen.queryByText("081234567890")).not.toBeInTheDocument();
+  });
+
+  it("tells an automatic WhatsApp opening apart from a response that never continued", () => {
+    const row = {
+      submittedAt: new Date("2026-11-17T00:00:00Z"),
+      whatsappContinuedAt: null,
+      formTitle: "Konsultasi",
+      branchName: "KGJ Pusat",
+      productName: "Cincin",
+      identity: null,
+      googleSheetsStatus: null,
+    };
+    render(
+      <FormResponseTable
+        filters={{
+          branchId: null,
+          formId: null,
+          productBranchId: null,
+          start: null,
+          end: null,
+          whatsappStatus: null,
+          page: 1,
+        }}
+        total={2}
+        summary={{ submitted: 2, continued: 0, autoOpened: 1 }}
+        pageCount={1}
+        rows={[
+          {
+            ...row,
+            id: "1c6b5a8d-c36b-43d6-a183-876aaea89eb1",
+            whatsappAutoOpened: true,
+          },
+          {
+            ...row,
+            id: "2c6b5a8d-c36b-43d6-a183-876aaea89eb1",
+            whatsappAutoOpened: false,
+          },
+        ]}
+        branches={[]}
+        forms={[]}
+        products={[]}
+        filterError={false}
+      />,
+    );
+
+    expect(screen.getAllByText("Dibuka otomatis")).not.toHaveLength(0);
+    expect(screen.getAllByText("Belum dilanjutkan")).not.toHaveLength(0);
+    expect(
+      screen.getByText("0 dari 2 lanjut WhatsApp · 1 dibuka otomatis"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("Status WhatsApp")).getByRole("option", {
+        name: "Dibuka otomatis",
+      }),
+    ).toHaveValue("auto");
   });
 
   it("offers an explicit identity backfill for a response without a summary", async () => {
@@ -775,11 +836,11 @@ describe("FormResponseTable", () => {
       sheetsStatus: null,
     };
 
-    function renderFilters(filters: Partial<typeof emptyFilters>) {
+    function renderFilters(filters: Partial<typeof emptyFilters>, total = 0) {
       return render(
         <FormResponseTable
           filters={{ ...emptyFilters, ...filters }}
-          total={0}
+          total={total}
           summary={{ submitted: 0, continued: 0 }}
           rows={[]}
           branches={[{ id: branchId, name: "Jakarta" }]}
@@ -812,11 +873,22 @@ describe("FormResponseTable", () => {
     });
 
     it("exports with the same filters from the page header", () => {
-      renderFilters({ branchId });
+      renderFilters({ branchId }, 3);
 
       expect(
         screen.getByRole("link", { name: "Export CSV (maks. 1.000)" }),
       ).toHaveAttribute("href", `/api/admin/forms/export?branchId=${branchId}`);
+    });
+
+    it("offers no export when no response matches", () => {
+      renderFilters({ branchId });
+
+      expect(
+        screen.queryByRole("link", { name: /Export CSV/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Belum ada respons untuk diekspor."),
+      ).toBeVisible();
     });
   });
 });

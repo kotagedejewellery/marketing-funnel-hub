@@ -64,7 +64,7 @@ const searchSchema = z
     start: z.union([dateSchema, z.literal("")]).optional(),
     end: z.union([dateSchema, z.literal("")]).optional(),
     whatsappStatus: z
-      .union([z.enum(["continued", "pending"]), z.literal("")])
+      .union([z.enum(["continued", "auto", "pending"]), z.literal("")])
       .optional(),
     sheetsStatus: z
       .union([z.literal("needs_review"), z.literal("")])
@@ -86,7 +86,8 @@ export type FormResponseFilters = {
   productBranchId: string | null;
   start: string | null;
   end: string | null;
-  whatsappStatus: "continued" | "pending" | null;
+  /** `auto`: opened automatically and never clicked, per the stored setting. */
+  whatsappStatus: "continued" | "auto" | "pending" | null;
   /** `needs_review`: the Google Sheets copy failed, is uncertain, or stalled. */
   sheetsStatus: "needs_review" | null;
   cursor: string | null;
@@ -184,6 +185,10 @@ function maskContact(value: string) {
   return `${value.slice(0, 3)}••••${value.slice(-4)}`;
 }
 
+// The setting stored with the response; a response saved before it was
+// recorded counts as not opened automatically.
+const autoOpenedSnapshot = sql<boolean>`(${formSubmissions.formSchema} -> 'autoWhatsapp') = 'true'::jsonb`;
+
 function conditions(filters: FormResponseFilters) {
   const result: SQL[] = [];
   if (filters.branchId)
@@ -201,8 +206,16 @@ function conditions(filters: FormResponseFilters) {
   }
   if (filters.whatsappStatus === "continued")
     result.push(isNotNull(formSubmissions.whatsappContinuedAt));
+  if (filters.whatsappStatus === "auto")
+    result.push(
+      isNull(formSubmissions.whatsappContinuedAt),
+      autoOpenedSnapshot,
+    );
   if (filters.whatsappStatus === "pending")
-    result.push(isNull(formSubmissions.whatsappContinuedAt));
+    result.push(
+      isNull(formSubmissions.whatsappContinuedAt),
+      sql`(${autoOpenedSnapshot}) is not true`,
+    );
   if (filters.sheetsStatus === "needs_review")
     result.push(needsGoogleSheetsReview);
   return result;
@@ -266,6 +279,9 @@ async function responseRows(
       whatsappContinuedAt: formSubmissions.whatsappContinuedAt,
       formTitle: formSubmissions.formTitle,
       formBlockId: formSubmissions.formBlockId,
+      autoWhatsappSnapshot: sql<
+        boolean | null
+      >`(${formSubmissions.formSchema}->>'autoWhatsapp')::boolean`,
       identitySummaryEncrypted: formSubmissions.identitySummaryEncrypted,
       googleSheetsStatus: formSubmissionDeliveries.status,
       googleSheetsErrorCode: formSubmissionDeliveries.errorCode,
@@ -296,13 +312,23 @@ async function responseRows(
 
 function responseRowWithIdentity(
   row: Awaited<ReturnType<typeof responseRows>>[number],
+  layout: ResponseLayout | undefined,
   identityConfiguration?:
     "needs_setup" | "needs_publish" | "ready" | "form_removed",
 ) {
-  const { identitySummaryEncrypted, googleSheetsLastAttemptAt, ...metadata } =
-    row;
+  const {
+    identitySummaryEncrypted,
+    googleSheetsLastAttemptAt,
+    autoWhatsappSnapshot,
+    ...metadata
+  } = row;
   return {
     ...metadata,
+    whatsappAutoOpened: responseAutoOpensWhatsapp(
+      { autoWhatsapp: autoWhatsappSnapshot ?? undefined },
+      layout,
+      row.formBlockId,
+    ),
     hasIdentitySummary: identitySummaryEncrypted !== null,
     identity: identitySummary(identitySummaryEncrypted),
     identityConfiguration,
@@ -335,6 +361,43 @@ function hasConfiguredResponseIdentity(blocks: unknown, formBlockId: string) {
   );
 }
 
+type ResponseLayout = { publishedBlocks: unknown; draftBlocks: unknown };
+
+/**
+ * Whether the Form opened WhatsApp by itself after this response. The setting
+ * saved with the response wins; older responses use the live Form's setting.
+ */
+export function responseAutoOpensWhatsapp(
+  formSchema: { autoWhatsapp?: unknown },
+  layout: ResponseLayout | undefined,
+  formBlockId: string,
+) {
+  if (typeof formSchema.autoWhatsapp === "boolean")
+    return formSchema.autoWhatsapp;
+  const parsed = pageBuilderBlocksSchema.safeParse(layout?.publishedBlocks);
+  if (!parsed.success) return false;
+  return parsed.data.some(
+    (block) =>
+      block.type === "form" &&
+      block.id === formBlockId &&
+      block.autoWhatsapp === true,
+  );
+}
+
+async function responseLayouts(branchIds: string[]) {
+  const rows = branchIds.length
+    ? await getDatabase()
+        .select({
+          branchId: branchPageBuilderLayouts.branchId,
+          draftBlocks: branchPageBuilderLayouts.draftBlocks,
+          publishedBlocks: branchPageBuilderLayouts.publishedBlocks,
+        })
+        .from(branchPageBuilderLayouts)
+        .where(inArray(branchPageBuilderLayouts.branchId, branchIds))
+    : [];
+  return new Map(rows.map((layout) => [layout.branchId, layout]));
+}
+
 /** What the response list should offer for a Form's identity mapping. */
 export function responseIdentityConfiguration(
   layout: { publishedBlocks: unknown; draftBlocks: unknown } | undefined,
@@ -356,13 +419,17 @@ export async function searchFormResponsesByContact(contact: string) {
   await requireAdmin();
   const contactSearchHash = hashFormContactForSearch(contact);
   if (!contactSearchHash) return [];
-  return (
-    await responseRows(
-      parseFormResponseFilters({}),
-      pageSize,
-      contactSearchHash,
-    )
-  ).map((row) => responseRowWithIdentity(row));
+  const rows = await responseRows(
+    parseFormResponseFilters({}),
+    pageSize,
+    contactSearchHash,
+  );
+  const layouts = await responseLayouts([
+    ...new Set(rows.map((row) => row.branchId)),
+  ]);
+  return rows.map((row) =>
+    responseRowWithIdentity(row, layouts.get(row.branchId)),
+  );
 }
 
 export async function getFormResponseManagement(filters: FormResponseFilters) {
@@ -375,6 +442,7 @@ export async function getFormResponseManagement(filters: FormResponseFilters) {
     totalRow,
     summaryTotalRow,
     continuedRow,
+    autoOpenedRow,
     branchRows,
     formRows,
     productRows,
@@ -385,6 +453,16 @@ export async function getFormResponseManagement(filters: FormResponseFilters) {
       .select({ value: count() })
       .from(formSubmissions)
       .where(and(summaryWhere, isNotNull(formSubmissions.whatsappContinuedAt))),
+    db
+      .select({ value: count() })
+      .from(formSubmissions)
+      .where(
+        and(
+          summaryWhere,
+          isNull(formSubmissions.whatsappContinuedAt),
+          autoOpenedSnapshot,
+        ),
+      ),
     db
       .select({ id: branches.id, name: branches.name })
       .from(branches)
@@ -413,27 +491,16 @@ export async function getFormResponseManagement(filters: FormResponseFilters) {
   const total = totalRow[0]?.value ?? 0;
   const rawRows = await responseRows(filters, pageSize);
   const pageRows = rawRows.slice(0, pageSize);
-  const branchIds = [...new Set(pageRows.map((row) => row.branchId))];
-  const layoutRows = branchIds.length
-    ? await db
-        .select({
-          branchId: branchPageBuilderLayouts.branchId,
-          draftBlocks: branchPageBuilderLayouts.draftBlocks,
-          publishedBlocks: branchPageBuilderLayouts.publishedBlocks,
-        })
-        .from(branchPageBuilderLayouts)
-        .where(inArray(branchPageBuilderLayouts.branchId, branchIds))
-    : [];
-  const layoutsByBranch = new Map(
-    layoutRows.map((layout) => [layout.branchId, layout]),
-  );
+  const layoutsByBranch = await responseLayouts([
+    ...new Set(pageRows.map((row) => row.branchId)),
+  ]);
   const rows = pageRows.map((row) => {
     const layout = layoutsByBranch.get(row.branchId);
     const identityConfiguration = responseIdentityConfiguration(
       layout,
       row.formBlockId,
     );
-    return responseRowWithIdentity(row, identityConfiguration);
+    return responseRowWithIdentity(row, layout, identityConfiguration);
   });
   return {
     filters,
@@ -441,6 +508,7 @@ export async function getFormResponseManagement(filters: FormResponseFilters) {
     summary: {
       submitted: Number(summaryTotalRow[0]?.value ?? 0),
       continued: Number(continuedRow[0]?.value ?? 0),
+      autoOpened: Number(autoOpenedRow[0]?.value ?? 0),
     },
     nextCursor:
       rawRows.length > pageSize ? responseCursor(rawRows[pageSize - 1]) : null,
@@ -461,6 +529,7 @@ export async function getFormResponseExportRows(filters: FormResponseFilters) {
       id: formSubmissions.id,
       submittedAt: formSubmissions.submittedAt,
       whatsappContinuedAt: formSubmissions.whatsappContinuedAt,
+      whatsappAutoOpened: sql<boolean>`coalesce(${autoOpenedSnapshot}, false)`,
       formTitle: formSubmissions.formTitle,
       formSchema: formSubmissions.formSchema,
       valuesEncrypted: formSubmissions.valuesEncrypted,

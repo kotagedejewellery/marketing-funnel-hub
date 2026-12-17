@@ -97,4 +97,91 @@ describe("TrackingAnalyticsDashboard", () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
+
+  it("offers the event export only when events match", () => {
+    const events = analytics({
+      filters: { ...analytics().filters, view: "events" },
+    });
+    const { unmount } = render(
+      <TrackingAnalyticsDashboard analytics={events} />,
+    );
+    expect(
+      screen.queryByRole("link", { name: /Export CSV/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Belum ada event untuk diekspor.")).toBeVisible();
+    unmount();
+
+    render(
+      <TrackingAnalyticsDashboard
+        analytics={{
+          ...events,
+          detailEvents: [
+            {
+              id: "event-1",
+              eventId: "event-1",
+              eventName: "PageView",
+              eventTime: new Date("2026-12-15T03:00:00Z"),
+              anonymousSessionId: "session-1",
+              pageUrl: "https://example.com/pusat",
+              productCategory: null,
+              branchId: null,
+              branchName: null,
+              linkLabel: null,
+              linkType: null,
+              source: null,
+              campaign: null,
+              utmSource: null,
+              utmMedium: null,
+              utmCampaign: null,
+              utmContent: null,
+              utmTerm: null,
+              deviceType: null,
+              browserFamily: null,
+              countryCode: null,
+              city: null,
+            } as TrackingAnalytics["detailEvents"][number],
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Export CSV (maks. 10.000 event)" }),
+    ).toBeVisible();
+  });
+
+  it("labels the trend chart with its scale", () => {
+    render(
+      <TrackingAnalyticsDashboard
+        analytics={analytics({
+          trend: [
+            {
+              day: "2026-12-14",
+              label: "14 Des",
+              PageView: 12,
+              Contact: 3,
+              LinkClick: 1,
+            },
+            {
+              day: "2026-12-15",
+              label: "15 Des",
+              PageView: 5,
+              Contact: 0,
+              LinkClick: 0,
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("img", {
+        name: "Grafik tren event harian, skala 0 sampai 12 event per hari",
+      }),
+    ).toBeVisible();
+    const trend = screen.getByRole("region", {
+      name: "Tren perjalanan pengunjung",
+    });
+    expect(within(trend).getByText("12")).toBeVisible();
+    expect(within(trend).getByText("0")).toBeVisible();
+  });
 });

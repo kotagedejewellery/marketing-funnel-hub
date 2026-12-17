@@ -199,6 +199,8 @@ export async function POST(
           formTitle: form.title,
           formSchema: {
             fields: form.fields,
+            // Kept so the response list can tell an automatic opening apart.
+            autoWhatsapp: form.autoWhatsapp === true,
             ...(form.metaConfig && { metaConfig: form.metaConfig }),
             ...(form.responseIdentity && {
               responseIdentity: form.responseIdentity,

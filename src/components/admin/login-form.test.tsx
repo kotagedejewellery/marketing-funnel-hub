@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -37,6 +37,7 @@ describe("LoginForm", () => {
         "Email atau kata sandi tidak sesuai.",
       );
     }
+    expect(screen.getByLabelText("Kata sandi")).toHaveFocus();
   });
 
   it("keeps the fields valid when the network fails", async () => {
@@ -57,6 +58,11 @@ describe("LoginForm", () => {
     expect(screen.getByLabelText("Email")).toHaveAttribute(
       "aria-invalid",
       "false",
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Masuk ke CMS" }),
+      ).toHaveFocus(),
     );
   });
 });

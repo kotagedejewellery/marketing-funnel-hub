@@ -14,7 +14,7 @@ type Filters = {
   productBranchId: string | null;
   start: string | null;
   end: string | null;
-  whatsappStatus: "continued" | "pending" | null;
+  whatsappStatus: "continued" | "auto" | "pending" | null;
   sheetsStatus?: "needs_review" | null;
   cursor?: string | null;
   page?: number;
@@ -26,6 +26,8 @@ type Row = {
   formBlockId?: string;
   submittedAt: Date;
   whatsappContinuedAt: Date | null;
+  /** The Form opened WhatsApp by itself; not a recorded click. */
+  whatsappAutoOpened?: boolean;
   formTitle: string;
   branchName: string;
   productName: string;
@@ -219,7 +221,7 @@ export function FormResponseTable({
 }: {
   filters: Filters;
   total: number;
-  summary: { submitted: number; continued: number };
+  summary: { submitted: number; continued: number; autoOpened?: number };
   nextCursor?: string | null;
   pageCount?: number;
   rows: Row[];
@@ -493,7 +495,9 @@ export function FormResponseTable({
       value:
         filters.whatsappStatus === "continued"
           ? "Lanjut WhatsApp diklik"
-          : "Belum dilanjutkan",
+          : filters.whatsappStatus === "auto"
+            ? "Dibuka otomatis"
+            : "Belum dilanjutkan",
     },
     filters.sheetsStatus && {
       key: "sheetsStatus",
@@ -554,11 +558,18 @@ export function FormResponseTable({
               <p className="font-semibold">{total} respons cocok</p>
               <p className="mt-1 text-muted-foreground">
                 {summary.continued} dari {summary.submitted} lanjut WhatsApp
+                {summary.autoOpened
+                  ? ` · ${summary.autoOpened} dibuka otomatis`
+                  : null}
               </p>
             </div>
             {filterError ? (
               <span className="text-sm text-muted-foreground">
                 Perbaiki filter sebelum export.
+              </span>
+            ) : total === 0 ? (
+              <span className="text-sm text-muted-foreground">
+                Belum ada respons untuk diekspor.
               </span>
             ) : (
               <a
@@ -576,7 +587,7 @@ export function FormResponseTable({
         aria-label="Daftar respons"
       >
         {hasIdentityGuidance && (
-          <p className="mt-4 max-w-3xl text-sm leading-6 text-muted-foreground">
+          <p className="mt-4 mb-5 max-w-3xl text-sm leading-6 text-muted-foreground">
             <strong className="text-foreground">
               Nama customer belum tampil di daftar.
             </strong>{" "}
@@ -585,7 +596,7 @@ export function FormResponseTable({
           </p>
         )}
         {identityMessage && (
-          <p className="mt-4 text-sm" role="status">
+          <p className="mt-4 mb-5 text-sm" role="status">
             {identityMessage}
           </p>
         )}
@@ -715,6 +726,7 @@ export function FormResponseTable({
                   value={filters.whatsappStatus ?? ""}
                   options={[
                     { value: "continued", label: "Lanjut WhatsApp diklik" },
+                    { value: "auto", label: "Dibuka otomatis" },
                     { value: "pending", label: "Belum dilanjutkan" },
                   ]}
                   allLabel="Semua status"
@@ -867,7 +879,9 @@ export function FormResponseTable({
                       <dd className="mt-1 tabular-nums">
                         {row.whatsappContinuedAt
                           ? `Lanjut diklik ${formatDate(row.whatsappContinuedAt)}`
-                          : "Belum dilanjutkan"}
+                          : row.whatsappAutoOpened
+                            ? "Dibuka otomatis"
+                            : "Belum dilanjutkan"}
                       </dd>
                     </div>
                     {googleSheetsStatus(
@@ -887,45 +901,49 @@ export function FormResponseTable({
                       </div>
                     )}
                   </dl>
-                  <button
-                    type="button"
-                    onClick={() => openDetail(row.id)}
-                    disabled={loadingId === row.id}
-                    className="mt-4 min-h-11 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] disabled:opacity-50"
-                  >
-                    {loadingId === row.id ? "Memuat..." : "Lihat data pengisi"}
-                  </button>
-                  <IdentityAction
-                    row={row}
-                    onBackfill={backfillIdentity}
-                    backfilling={backfillingFormId === row.formBlockId}
-                    unavailable={
-                      backfillCursors[row.formBlockId ?? ""] === null
-                    }
-                    className="ml-2 mt-4"
-                  />
-                  {canRetryGoogleSheets(row) && (
+                  <div className="mt-4 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => retryGoogleSheets(row.id)}
-                      disabled={retryingId === row.id}
-                      className="ml-2 mt-4 min-h-11 rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50"
+                      onClick={() => openDetail(row.id)}
+                      disabled={loadingId === row.id}
+                      className="min-h-11 whitespace-nowrap rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-[var(--kgj-accent)] disabled:opacity-50"
                     >
-                      {retryingId === row.id
-                        ? "Mengirim ulang..."
-                        : "Kirim ulang Google Sheets"}
+                      {loadingId === row.id
+                        ? "Memuat..."
+                        : "Lihat data pengisi"}
                     </button>
-                  )}
-                  {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
-                    row.googleSheetsErrorCode === "sheet_setup_unavailable") &&
-                    formConfigurationBuilderHref(row) && (
-                      <Link
-                        href={formConfigurationBuilderHref(row)!}
-                        className="ml-2 mt-4 inline-flex min-h-11 items-center rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary"
+                    <IdentityAction
+                      row={row}
+                      onBackfill={backfillIdentity}
+                      backfilling={backfillingFormId === row.formBlockId}
+                      unavailable={
+                        backfillCursors[row.formBlockId ?? ""] === null
+                      }
+                    />
+                    {canRetryGoogleSheets(row) && (
+                      <button
+                        type="button"
+                        onClick={() => retryGoogleSheets(row.id)}
+                        disabled={retryingId === row.id}
+                        className="min-h-11 rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary disabled:opacity-50"
                       >
-                        Perbaiki konfigurasi Form
-                      </Link>
+                        {retryingId === row.id
+                          ? "Mengirim ulang..."
+                          : "Kirim ulang Google Sheets"}
+                      </button>
                     )}
+                    {(row.googleSheetsErrorCode === "sheet_range_invalid" ||
+                      row.googleSheetsErrorCode ===
+                        "sheet_setup_unavailable") &&
+                      formConfigurationBuilderHref(row) && (
+                        <Link
+                          href={formConfigurationBuilderHref(row)!}
+                          className="inline-flex min-h-11 items-center rounded-full border border-border px-4 text-xs font-bold hover:bg-secondary"
+                        >
+                          Perbaiki konfigurasi Form
+                        </Link>
+                      )}
+                  </div>
                 </article>
               ))}
             </div>
@@ -979,7 +997,9 @@ export function FormResponseTable({
                         <p className="tabular-nums">
                           {row.whatsappContinuedAt
                             ? `Lanjut diklik ${formatDate(row.whatsappContinuedAt)}`
-                            : "Belum dilanjutkan"}
+                            : row.whatsappAutoOpened
+                              ? "Dibuka otomatis"
+                              : "Belum dilanjutkan"}
                         </p>
                         {hasGoogleSheetsDelivery && (
                           <p className="mt-1 text-xs text-muted-foreground">

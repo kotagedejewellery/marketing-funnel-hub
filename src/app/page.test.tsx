@@ -1,9 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import PublicPageError from "./error";
 import { LinkBio } from "@/components/public/link-bio";
 import type { PublicContent } from "@/modules/public-content/data";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const emptyContent: PublicContent = {
   mediaPublicBaseUrl: "https://example.com/media",
@@ -394,6 +398,67 @@ describe("public Link Bio", () => {
     expect(
       screen.queryByRole("link", { name: /WhatsApp/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("loads the logo and the first large image eagerly and the rest lazily", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    const sectionOf = (sectionKey: string) => ({
+      sectionKey,
+      publicTitle: null,
+      spacingAfter: "normal",
+      showDivider: false,
+    });
+    const keys = ["profile_logo", "gallery", "campaign_banner"];
+    render(
+      <LinkBio
+        content={{
+          ...emptyContent,
+          site: { ...emptyContent.site, logoUrl: "/logo.png" },
+          campaign: {
+            id: "campaign-1",
+            title: "Promo September",
+            description: null,
+            bannerUrl: "/promo-september.jpg",
+            targetUrl: null,
+          },
+          gallery: [1, 2].map((n) => ({
+            id: `gallery-${n}`,
+            title: null,
+            description: null,
+            altText: `Foto ${n}`,
+            imageUrl: `/g${n}.jpg`,
+          })),
+          sections: keys.map(sectionOf),
+          blocks: keys.map((key) => ({
+            kind: "section" as const,
+            section: sectionOf(key),
+          })),
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("img", { name: "Logo KGJ" })).toHaveAttribute(
+      "loading",
+      "eager",
+    );
+    expect(screen.getByRole("img", { name: "Foto 1" })).toHaveAttribute(
+      "loading",
+      "eager",
+    );
+    expect(screen.getByRole("img", { name: "Foto 2" })).toHaveAttribute(
+      "loading",
+      "lazy",
+    );
+    expect(
+      screen.getByRole("img", { name: "Promo September" }),
+    ).toHaveAttribute("loading", "lazy");
   });
 
   it("shows campaign artwork with its own title and description", () => {

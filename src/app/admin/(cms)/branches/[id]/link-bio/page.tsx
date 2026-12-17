@@ -100,6 +100,16 @@ export default async function BranchLinkBioPage({
     (product) => product.isActive && product.assignment?.isActive,
   );
   const activeLinks = links.filter((link) => link.isActive);
+  const inactiveNames = Object.fromEntries([
+    ...products.flatMap((product) =>
+      product.assignment && !activeProducts.includes(product)
+        ? [[product.assignment.id, product.name]]
+        : [],
+    ),
+    ...links
+      .filter((link) => !link.isActive)
+      .map((link) => [link.id, link.label]),
+  ]);
   // A builder page shows an active button or link only once it is placed.
   const liveBlocks = builderLayout.isPublished
     ? builderLayout.publishedBlocks.filter((block) => block.isVisible)
@@ -219,6 +229,7 @@ export default async function BranchLinkBioPage({
             id: linkId,
             label,
           })),
+          inactiveNames,
           sourceSummary: getPageSourceSummary({
             now: new Date(),
             branchIsActive: branch.isActive,
@@ -348,15 +359,6 @@ export default async function BranchLinkBioPage({
                 canManageMeta={isTechnicalAdmin}
               />{" "}
             </FormDialog>
-          ),
-          formResponses: (
-            <Link
-              href={`/admin/form-responses?branchId=${branch.id}`}
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-card px-5 text-sm font-bold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              {" "}
-              Respons form{" "}
-            </Link>
           ),
           tracking: (
             <FormDialog

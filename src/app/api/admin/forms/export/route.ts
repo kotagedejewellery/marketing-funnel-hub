@@ -42,6 +42,7 @@ export async function GET(request: Request) {
         id: row.id,
         submittedAt: row.submittedAt,
         whatsappContinuedAt: row.whatsappContinuedAt,
+        whatsappAutoOpened: row.whatsappAutoOpened,
         branchName: row.branchName,
         formTitle: row.formTitle,
         productName: row.productName,

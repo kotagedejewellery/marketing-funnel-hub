@@ -147,7 +147,7 @@ export default async function LinkBioPagesPage({
                       target="_blank"
                       className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
                     >
-                      Pratinjau
+                      Pratinjau<span className="sr-only"> (tab baru)</span>
                     </Link>
                     {!branch.isActive && (
                       <BranchReactivateButton branchId={branch.id} />

@@ -96,4 +96,36 @@ describe("form submission CSV", () => {
     expect(csv).toContain('"Waktu klik lanjut WhatsApp (UTC)"');
     expect(csv).toContain('"2026-01-01T00:01:00.000Z"');
   });
+
+  it("names how each response reached WhatsApp", () => {
+    const row = {
+      submittedAt: new Date("2026-01-01T00:00:00Z"),
+      branchName: "Pusat",
+      formTitle: "A",
+      productName: "Cincin",
+      fields: [],
+      values: {},
+    };
+    const lines = formSubmissionCsv([
+      {
+        ...row,
+        id: "clicked",
+        whatsappContinuedAt: new Date("2026-01-01T00:01:00Z"),
+        whatsappAutoOpened: true,
+      },
+      {
+        ...row,
+        id: "auto",
+        whatsappContinuedAt: null,
+        whatsappAutoOpened: true,
+      },
+      { ...row, id: "none", whatsappContinuedAt: null },
+    ]).split("\r\n");
+    expect(lines[0]).toContain(
+      '"Waktu klik lanjut WhatsApp (UTC)","Status WhatsApp"',
+    );
+    expect(lines[1]).toContain('"2026-01-01T00:01:00.000Z","Diklik"');
+    expect(lines[2]).toContain('"","Dibuka otomatis"');
+    expect(lines[3]).toContain('"","Belum dilanjutkan"');
+  });
 });

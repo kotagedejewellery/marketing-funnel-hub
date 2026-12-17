@@ -4,6 +4,8 @@ type SubmissionCsvRow = {
   id: string;
   submittedAt: Date;
   whatsappContinuedAt: Date | null;
+  /** The automatic-opening setting stored with the response. */
+  whatsappAutoOpened?: boolean;
   branchName: string;
   formTitle: string;
   productName: string;
@@ -31,6 +33,7 @@ export function formSubmissionCsv(rows: SubmissionCsvRow[]) {
     "ID Respons",
     "Waktu (UTC)",
     "Waktu klik lanjut WhatsApp (UTC)",
+    "Status WhatsApp",
     "Cabang",
     "Form",
     "CTA WhatsApp",
@@ -44,6 +47,11 @@ export function formSubmissionCsv(rows: SubmissionCsvRow[]) {
         row.id,
         row.submittedAt.toISOString(),
         row.whatsappContinuedAt?.toISOString() ?? "",
+        row.whatsappContinuedAt
+          ? "Diklik"
+          : row.whatsappAutoOpened
+            ? "Dibuka otomatis"
+            : "Belum dilanjutkan",
         row.branchName,
         row.formTitle,
         row.productName,

@@ -249,12 +249,15 @@ export function BuilderSection({
   section,
   block,
   linkTypesOnPage,
+  leadImage = false,
 }: {
   content: PublicContent;
   section: PublicContent["sections"][number];
   block: BuilderSectionBlock;
   /** Link types that have a visible link block on the rendered page. */
   linkTypesOnPage?: ReadonlySet<string>;
+  /** This block holds the page's first large image, so it loads eagerly. */
+  leadImage?: boolean;
 }) {
   const layoutClass = sectionLayoutClass(
     section.spacingAfter,
@@ -293,6 +296,7 @@ export function BuilderSection({
               width={logoSize.px * 2}
               height={logoSize.px * 2}
               sizes={`${logoSize.px}px`}
+              loading="eager"
               className={`bg-card object-contain p-2 shadow-[0_12px_28px_-18px_rgba(40,33,28,0.55)] ${logoSize.box} ${logoShape}`}
               unoptimized={bypassImageOptimization(content.site.logoUrl)}
               fallback={fallback}
@@ -361,6 +365,7 @@ export function BuilderSection({
           width={1080}
           height={1350}
           sizes="(min-width: 768px) 720px, calc(100vw - 32px)"
+          loading={leadImage ? "eager" : "lazy"}
           className={`w-full ${imageRatioClasses[appearance.imageRatio ?? "4:5"]}`}
           unoptimized={bypassImageOptimization(content.campaign.bannerUrl)}
         />
@@ -414,8 +419,8 @@ export function BuilderSection({
             : count === 2
               ? "flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:pb-0"
               : "flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:pb-0";
-      const items = (rows: typeof content.gallery) =>
-        rows.map((item) => (
+      const items = (rows: typeof content.gallery, eagerFirst = false) =>
+        rows.map((item, index) => (
           <li
             key={item.id}
             className={
@@ -431,6 +436,7 @@ export function BuilderSection({
                 width={1080}
                 height={1350}
                 sizes="(min-width: 640px) 224px, 82vw"
+                loading={eagerFirst && index === 0 ? "eager" : "lazy"}
                 className="aspect-[4/5] w-full object-cover"
                 unoptimized={bypassImageOptimization(item.imageUrl)}
               />
@@ -470,7 +476,7 @@ export function BuilderSection({
             itemCount={visible.length}
             className={`${publicTitle ? "mt-5" : ""} ${galleryClass(visible.length)}`}
           >
-            {items(visible)}
+            {items(visible, leadImage)}
           </GalleryCarousel>
           {remaining.length > 0 && (
             <details className="group mt-5">
@@ -805,6 +811,16 @@ export function BuilderLinkBio({
   const sections = new Map(
     content.sections.map((item) => [item.sectionKey, item]),
   );
+  // The first large image in page order is the likely LCP element.
+  const leadImageBlockId = parsed.data.find(
+    (block) =>
+      block.isVisible &&
+      block.type === "section" &&
+      sections.has(block.sectionKey) &&
+      ((block.sectionKey === "campaign_banner" &&
+        Boolean(content.campaign?.bannerUrl)) ||
+        (block.sectionKey === "gallery" && content.gallery.length > 0)),
+  )?.id;
   const linkTypesOnPage = new Set(
     parsed.data.flatMap((block) => {
       if (block.type !== "link" || !block.isVisible) return [];
@@ -887,6 +903,7 @@ export function BuilderLinkBio({
                     section={section}
                     block={block}
                     linkTypesOnPage={linkTypesOnPage}
+                    leadImage={block.id === leadImageBlockId}
                   />
                 </div>
               ) : null;

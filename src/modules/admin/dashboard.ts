@@ -18,9 +18,16 @@ import { getDatabase } from "@/lib/db/client";
 import {
   adminProfiles,
   auditLogs,
+  branchGoogleReviews,
+  branchReviewSources,
   branches,
+  campaigns,
+  contentSections,
   events,
+  faqs,
   formSubmissions,
+  galleryItems,
+  links,
   productBranches,
   products,
   siteSettings,
@@ -71,10 +78,54 @@ export function collapseRepeatedChanges<T extends RecentChange>(
 /** Audit entity types whose `entityId` is the branch the change belongs to. */
 const branchEntityTypes = [
   "branches",
+  // Branch logo uploads were recorded as "branchs" before 17 Dec 2026.
+  "branchs",
   "branch_page",
   "branch_page_builder",
   "branch_meta_tracking_configs",
 ];
+
+/** Audit entity types stored in a table with its own branch. */
+const branchScopedTables = {
+  campaigns: [campaigns, campaigns.id, campaigns.branchId],
+  content_sections: [
+    contentSections,
+    contentSections.id,
+    contentSections.branchId,
+  ],
+  faqs: [faqs, faqs.id, faqs.branchId],
+  gallery_items: [galleryItems, galleryItems.id, galleryItems.branchId],
+  links: [links, links.id, links.branchId],
+  product_branches: [
+    productBranches,
+    productBranches.id,
+    productBranches.branchId,
+  ],
+  branch_review_sources: [
+    branchReviewSources,
+    branchReviewSources.id,
+    branchReviewSources.branchId,
+  ],
+  branch_google_reviews: [
+    branchGoogleReviews,
+    branchGoogleReviews.id,
+    branchGoogleReviews.branchId,
+  ],
+} as const;
+
+// The branch a change belongs to: the entity itself, the branch of the
+// entity's row, or (for a deleted row) the branch the audit entry recorded.
+const auditBranchId = sql`coalesce(
+  case when ${inArray(auditLogs.entityType, branchEntityTypes)} then ${auditLogs.entityId}::text end,
+  case ${auditLogs.entityType} ${sql.join(
+    Object.entries(branchScopedTables).map(
+      ([entityType, [table, id, branchId]]) =>
+        sql`when ${entityType} then (select ${branchId}::text from ${table} where ${id} = ${auditLogs.entityId})`,
+    ),
+    sql` `,
+  )} end,
+  ${auditLogs.changes}->>'branchId'
+)`;
 
 type WeekTotals = EventTotals & { responses: number };
 
@@ -198,13 +249,7 @@ export async function getAdminDashboard() {
       })
       .from(auditLogs)
       .leftJoin(adminProfiles, eq(auditLogs.adminId, adminProfiles.id))
-      .leftJoin(
-        branches,
-        and(
-          eq(auditLogs.entityId, branches.id),
-          inArray(auditLogs.entityType, branchEntityTypes),
-        ),
-      )
+      .leftJoin(branches, sql`${branches.id}::text = ${auditBranchId}`)
       // Opening a form response is an access record, not a content change.
       .where(ne(auditLogs.action, "view"))
       .orderBy(desc(auditLogs.createdAt))

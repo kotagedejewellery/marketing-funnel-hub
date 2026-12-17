@@ -96,7 +96,12 @@ export async function uploadMedia(
       await tx.insert(auditLogs).values({
         adminId: profile.id,
         action: "update",
-        entityType: entityType === "site" ? "site_settings" : `${entityType}s`,
+        entityType:
+          entityType === "site"
+            ? "site_settings"
+            : entityType === "branch"
+              ? "branches"
+              : "campaigns",
         entityId,
         changes: {
           field:

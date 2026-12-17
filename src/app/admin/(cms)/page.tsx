@@ -26,6 +26,7 @@ const entityLabels: Record<string, string> = {
   campaigns: "Kampanye",
   products: "Jenis produk",
   branches: "Halaman cabang",
+  branchs: "Halaman cabang",
   branch_page: "Profil halaman cabang",
   branch_page_builder: "Builder Link Bio",
   product_branches: "Tombol WhatsApp",

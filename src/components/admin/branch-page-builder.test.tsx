@@ -38,7 +38,6 @@ const emptyDataTools = {
   reviews: null,
   faq: null,
   links: null,
-  formResponses: null,
   tracking: null,
 };
 
@@ -293,10 +292,34 @@ describe("BranchPageBuilder", () => {
       />,
     );
 
+    expect(screen.getByRole("button", { name: /^Konsultasi/ })).toHaveFocus();
     fireEvent.click(screen.getByRole("tab", { name: "Pengiriman & tracking" }));
     expect(
       screen.getByRole("region", { name: "Ringkasan konfigurasi Form" }),
     ).toBeVisible();
+  });
+
+  it("leaves focus in place when the builder opens without a requested block", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "text-1",
+            type: "rich_text",
+            text: "Halo",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    expect(document.body).toHaveFocus();
   });
 
   it("keeps connected data controls inside the builder workspace", async () => {
@@ -574,11 +597,61 @@ describe("BranchPageBuilder", () => {
         within(drawer).getByRole("region", { name: "Pengaturan cabang" }),
       ).getByRole("button", { name: /^Tracking Meta/ }),
     ).toBeVisible();
+    expect(
+      within(
+        within(drawer).getByRole("region", { name: "Pengaturan cabang" }),
+      ).getByRole("link", { name: /^Respons form/ }),
+    ).toHaveAttribute("href", "/admin/form-responses?branchId=branch-1");
 
     fireEvent.click(within(drawer).getByRole("button", { name: /^FAQ/ }));
     expect(screen.getByRole("heading", { name: "Atur FAQ" })).toBeVisible();
     expect(screen.getByText("Daftar FAQ cabang")).toBeVisible();
     expect(within(drawer).queryByText(/draft/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByRole("button", { name: /Semua data/ }));
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: /^Tracking Meta/ }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Lihat Tracking Meta" }),
+    ).toBeVisible();
+    expect(
+      within(drawer).getByText(/Hanya-baca: dikelola admin teknis/),
+    ).toBeVisible();
+    expect(
+      within(drawer).queryByText(/langsung tampil di halaman publik/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets a technical admin manage Tracking Meta from the drawer", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="Pusat"
+        initialBlocks={[]}
+        catalog={{ sections: [], products: [], links: [], sourceSummary: [] }}
+        dataTools={{ ...emptyDataTools, tracking: <p>Pengaturan Pixel</p> }}
+        canManageFormMeta
+        preview={null}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Semua data halaman" })[0],
+    );
+    const drawer = screen.getByRole("dialog");
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: /^Tracking Meta/ }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Atur Tracking Meta" }),
+    ).toBeVisible();
+    expect(
+      within(drawer).getByText(/tidak mengubah tampilan halaman publik/),
+    ).toBeVisible();
+    expect(
+      within(drawer).queryByText(/langsung tampil di halaman publik/),
+    ).not.toBeInTheDocument();
   });
 
   it("shows only the selected block's data manager", () => {
@@ -1040,6 +1113,53 @@ describe("BranchPageBuilder", () => {
     ).toBeVisible();
   });
 
+  it("names an inactive button or link by its own name", () => {
+    render(
+      <BranchPageBuilder
+        branchId="branch-1"
+        branchName="KGJ Pusat"
+        initialBlocks={[
+          {
+            id: "7d16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "product_cta",
+            assignmentId: "6b16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            width: "full",
+            isVisible: true,
+          },
+          {
+            id: "7e16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            type: "link",
+            linkId: "6c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4",
+            width: "full",
+            isVisible: true,
+          },
+        ]}
+        catalog={{
+          sections: [],
+          products: [],
+          links: [],
+          inactiveNames: {
+            "6b16a3d0-89d1-4f91-b982-b0a1dcf6a4d4": "Anting",
+            "6c16a3d0-89d1-4f91-b982-b0a1dcf6a4d4": "Katalog lengkap",
+          },
+          sourceSummary: [],
+        }}
+        dataTools={emptyDataTools}
+        preview={null}
+      />,
+    );
+
+    const [cta, link] = screen.getAllByRole("listitem");
+    expect(cta).toHaveTextContent("Anting");
+    expect(cta).toHaveTextContent("Tombol WhatsApp tidak aktif.");
+    expect(cta).not.toHaveTextContent("CTA produk");
+    expect(link).toHaveTextContent("Katalog lengkap");
+    expect(link).toHaveTextContent("Tautan tidak aktif.");
+    expect(
+      screen.getByRole("button", { name: "Perbaiki Anting" }),
+    ).toBeVisible();
+  });
+
   it("places a button created in the drawer on the canvas once its data arrives", async () => {
     actions.savePageBuilder.mockResolvedValue({ ok: true, message: "" });
     const footer = {
@@ -1453,7 +1573,7 @@ describe("BranchPageBuilder", () => {
       within(dialog).getByLabelText(
         "Buka WhatsApp otomatis setelah respons tersimpan",
       ),
-    ).toBeChecked();
+    ).not.toBeChecked();
     fireEvent.change(within(dialog).getByLabelText("Sumber Meta Form"), {
       target: { value: "disabled" },
     });

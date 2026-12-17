@@ -243,6 +243,13 @@ export function LinkBio({
       });
     }
   }
+  // The first large image in page order is the likely LCP element.
+  const leadImageSectionKey = sections.find(
+    ({ sectionKey }) =>
+      (sectionKey === "campaign_banner" &&
+        Boolean(content.campaign?.bannerUrl)) ||
+      (sectionKey === "gallery" && content.gallery.length > 0),
+  )?.sectionKey;
   const hasVisibleBrandHeader =
     content.site.showProfileName ||
     (content.site.showHeadline && Boolean(content.site.headline)) ||
@@ -301,6 +308,7 @@ export function LinkBio({
                 width={192}
                 height={192}
                 sizes="96px"
+                loading="eager"
                 className="size-24 rounded-full bg-card object-contain p-2 shadow-[0_12px_28px_-18px_rgba(40,33,28,0.55)]"
                 unoptimized={bypassImageOptimization(content.site.logoUrl)}
                 fallback={logoFallback}
@@ -373,6 +381,9 @@ export function LinkBio({
                       width={1080}
                       height={1350}
                       sizes="(min-width: 768px) 720px, calc(100vw - 32px)"
+                      loading={
+                        leadImageSectionKey === sectionKey ? "eager" : "lazy"
+                      }
                       className="aspect-[4/5] w-full object-cover"
                       unoptimized={bypassImageOptimization(
                         content.campaign.bannerUrl,
@@ -436,8 +447,11 @@ export function LinkBio({
                     }
                     return "(min-width: 640px) 224px, 82vw";
                   };
-                  const renderGalleryItems = (items: typeof content.gallery) =>
-                    items.map((item) => (
+                  const renderGalleryItems = (
+                    items: typeof content.gallery,
+                    eagerFirst = false,
+                  ) =>
+                    items.map((item, index) => (
                       <li
                         key={item.id}
                         className={
@@ -455,6 +469,9 @@ export function LinkBio({
                             width={1080}
                             height={1350}
                             sizes={galleryImageSizes(items.length)}
+                            loading={
+                              eagerFirst && index === 0 ? "eager" : "lazy"
+                            }
                             className="aspect-[4/5] w-full object-cover"
                             unoptimized={bypassImageOptimization(item.imageUrl)}
                           />
@@ -512,7 +529,10 @@ export function LinkBio({
                         itemCount={visibleGallery.length}
                         className={`${publicTitle || visibleGallery.length >= 2 ? "mt-5" : "mt-0"} ${visibleGallery.length >= 2 ? "focus-visible:outline-2 focus-visible:outline-offset-2" : ""} ${galleryClass(visibleGallery.length)}`}
                       >
-                        {renderGalleryItems(visibleGallery)}
+                        {renderGalleryItems(
+                          visibleGallery,
+                          leadImageSectionKey === sectionKey,
+                        )}
                       </GalleryCarousel>
                       {remainingGallery.length > 0 && (
                         <details className="group mt-5">

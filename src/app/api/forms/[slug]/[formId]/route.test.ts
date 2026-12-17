@@ -93,6 +93,7 @@ describe("POST /api/forms/[slug]/[formId]", () => {
               metaMatching: { firstNameField: "nama" },
               metaEventName: "Schedule",
               metaStandardEvents: { submit: true },
+              autoWhatsapp: true,
               submissionDestination: "google_sheets",
               googleSheets: {
                 spreadsheetId: "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
@@ -162,6 +163,7 @@ describe("POST /api/forms/[slug]/[formId]", () => {
         formBlockId: formId,
         valuesEncrypted: "encrypted-values",
         formSchema: expect.objectContaining({
+          autoWhatsapp: true,
           metaMatching: { firstNameField: "nama" },
           metaTracking: expect.objectContaining({
             eventName: "Schedule",

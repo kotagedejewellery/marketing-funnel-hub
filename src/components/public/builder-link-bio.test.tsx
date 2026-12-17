@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PublicContent } from "@/modules/public-content/data";
 
@@ -8,6 +8,10 @@ import {
   BuilderLinkBio,
   BuilderSection,
 } from "./builder-link-bio";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("BuilderFreeBlock", () => {
   it("renders an exact text size with its selected visual style", () => {
@@ -460,6 +464,80 @@ describe("Builder block appearance", () => {
       "rounded-none",
     );
     expect(screen.getByText("Etalase cabang pusat").tagName).toBe("FIGCAPTION");
+  });
+
+  it("loads the logo and the first large image eagerly and the rest lazily", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    render(
+      <BuilderLinkBio
+        content={{
+          ...appearanceContent,
+          site: {
+            ...appearanceContent.site,
+            logoUrl: "https://example.com/logo.png",
+          },
+          builderBlocks: ["profile_logo", "campaign_banner", "gallery"].map(
+            (sectionKey, index) => ({
+              id: uuid(index + 3),
+              type: "section",
+              sectionKey,
+              width: "full",
+              isVisible: true,
+            }),
+          ),
+        }}
+        trackingContext={null}
+        preview
+      />,
+    );
+
+    expect(screen.getByRole("img", { name: "Logo KGJ Pusat" })).toHaveAttribute(
+      "loading",
+      "eager",
+    );
+    expect(screen.getByRole("img", { name: "Koleksi baru" })).toHaveAttribute(
+      "loading",
+      "eager",
+    );
+    expect(screen.getByRole("img", { name: "Foto 1" })).toHaveAttribute(
+      "loading",
+      "lazy",
+    );
+  });
+
+  it("loads the first gallery photo eagerly when it is the first large image", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    renderBuilderPage([
+      { type: "section", sectionKey: "gallery" },
+      { type: "section", sectionKey: "campaign_banner" },
+    ]);
+
+    expect(screen.getByRole("img", { name: "Foto 1" })).toHaveAttribute(
+      "loading",
+      "eager",
+    );
+    expect(screen.getByRole("img", { name: "Foto 2" })).toHaveAttribute(
+      "loading",
+      "lazy",
+    );
+    expect(screen.getByRole("img", { name: "Koleksi baru" })).toHaveAttribute(
+      "loading",
+      "lazy",
+    );
   });
 
   it("applies each data section's own appearance settings", () => {

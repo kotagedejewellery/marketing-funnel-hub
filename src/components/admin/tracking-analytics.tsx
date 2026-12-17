@@ -347,45 +347,55 @@ function TrendChart({ trend }: { trend: TrackingAnalytics["trend"] }) {
   );
 
   return (
-    // Reversed flex makes a narrow screen open the scroll at the latest day.
-    <div className="mt-8 flex flex-row-reverse overflow-x-auto pb-2">
+    <div className="mt-8 flex gap-2">
+      {/* Scale of the bars: they are drawn against the busiest day. */}
       <div
-        className="grid w-full min-w-[40rem] shrink-0 grid-flow-col auto-cols-fr gap-2"
-        role="img"
-        aria-label="Grafik tren event harian"
+        aria-hidden="true"
+        className="flex h-[11rem] shrink-0 flex-col justify-between text-right text-[0.68rem] text-muted-foreground tabular-nums"
       >
-        {trend.map((day, index) => (
-          <div
-            key={day.day}
-            className="grid min-w-8 grid-rows-[11rem_auto] gap-3"
-          >
-            <div className="flex items-end justify-center gap-1 border-b border-border px-1">
-              <Bar
-                value={day.PageView}
-                maximum={maximum}
-                color="bg-[var(--kgj-dark)]"
-                label={`${day.label}: ${day.PageView} dibuka`}
-              />
-              <Bar
-                value={day.Contact}
-                maximum={maximum}
-                color="bg-[var(--kgj-accent-soft)]"
-                label={`${day.label}: ${day.Contact} klik WhatsApp`}
-              />
-              <Bar
-                value={day.LinkClick}
-                maximum={maximum}
-                color="bg-secondary"
-                label={`${day.label}: ${day.LinkClick} klik tautan`}
-              />
+        <span>{maximum}</span>
+        <span>0</span>
+      </div>
+      {/* Reversed flex makes a narrow screen open the scroll at the latest day. */}
+      <div className="flex min-w-0 flex-1 flex-row-reverse overflow-x-auto pb-2">
+        <div
+          className="grid w-full min-w-[40rem] shrink-0 grid-flow-col auto-cols-fr gap-2"
+          role="img"
+          aria-label={`Grafik tren event harian, skala 0 sampai ${maximum} event per hari`}
+        >
+          {trend.map((day, index) => (
+            <div
+              key={day.day}
+              className="grid min-w-8 grid-rows-[11rem_auto] gap-3"
+            >
+              <div className="flex items-end justify-center gap-1 border-b border-border px-1">
+                <Bar
+                  value={day.PageView}
+                  maximum={maximum}
+                  color="bg-[var(--kgj-dark)]"
+                  label={`${day.label}: ${day.PageView} dibuka`}
+                />
+                <Bar
+                  value={day.Contact}
+                  maximum={maximum}
+                  color="bg-[var(--kgj-accent-soft)]"
+                  label={`${day.label}: ${day.Contact} klik WhatsApp`}
+                />
+                <Bar
+                  value={day.LinkClick}
+                  maximum={maximum}
+                  color="bg-secondary"
+                  label={`${day.label}: ${day.LinkClick} klik tautan`}
+                />
+              </div>
+              <span className="text-center text-[0.68rem] whitespace-nowrap text-muted-foreground">
+                {index % Math.max(1, Math.ceil(trend.length / 6)) === 0
+                  ? day.label
+                  : ""}
+              </span>
             </div>
-            <span className="text-center text-[0.68rem] whitespace-nowrap text-muted-foreground">
-              {index % Math.max(1, Math.ceil(trend.length / 6)) === 0
-                ? day.label
-                : ""}
-            </span>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -690,12 +700,20 @@ function EventDetails({ analytics }: { analytics: TrackingAnalytics }) {
         </p>
       </div>
       <EventFilters analytics={analytics} />
-      <a
-        href={`/api/admin/analytics/export${queryFor(analytics.filters, { page: 1 })}`}
-        className="mt-5 inline-flex min-h-11 items-center border border-border px-4 text-sm font-semibold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-      >
-        Export CSV (maks. 10.000 event)
-      </a>
+      {/* The detail page is clamped to the last page, so an empty list on it
+          means no event matches the filters at all. */}
+      {analytics.detailEvents.length === 0 ? (
+        <p className="mt-5 text-sm text-muted-foreground">
+          Belum ada event untuk diekspor.
+        </p>
+      ) : (
+        <a
+          href={`/api/admin/analytics/export${queryFor(analytics.filters, { page: 1 })}`}
+          className="mt-5 inline-flex min-h-11 items-center border border-border px-4 text-sm font-semibold hover:border-[var(--kgj-accent)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          Export CSV (maks. 10.000 event)
+        </a>
+      )}
       {analytics.detailEvents.length === 0 ? (
         <div className="mt-6 border-y border-border py-8">
           <h3 className="font-serif text-2xl font-bold">

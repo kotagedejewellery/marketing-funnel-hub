@@ -15,6 +15,7 @@ import {
   backfillFormResponseIdentity,
   getFormResponseDetail,
   parseFormResponseFilters,
+  responseAutoOpensWhatsapp,
   responseIdentityConfiguration,
 } from "./management";
 
@@ -82,6 +83,33 @@ describe("response identity configuration", () => {
   });
 });
 
+describe("automatic WhatsApp opening", () => {
+  it("uses the setting saved with the response, else the live Form", () => {
+    const auto = { ...formBlock(), autoWhatsapp: true };
+    const layout = { publishedBlocks: [auto], draftBlocks: [auto] };
+
+    expect(
+      responseAutoOpensWhatsapp({ autoWhatsapp: false }, layout, formBlockId),
+    ).toBe(false);
+    expect(
+      responseAutoOpensWhatsapp(
+        { autoWhatsapp: true },
+        { publishedBlocks: [], draftBlocks: [] },
+        formBlockId,
+      ),
+    ).toBe(true);
+    expect(responseAutoOpensWhatsapp({}, layout, formBlockId)).toBe(true);
+    expect(
+      responseAutoOpensWhatsapp(
+        {},
+        { publishedBlocks: [formBlock()], draftBlocks: [auto] },
+        formBlockId,
+      ),
+    ).toBe(false);
+    expect(responseAutoOpensWhatsapp({}, undefined, formBlockId)).toBe(false);
+  });
+});
+
 describe("form response filters", () => {
   it("keeps valid filters and defaults the first page", () => {
     expect(
@@ -142,6 +170,9 @@ describe("form response filters", () => {
       parseFormResponseFilters({ whatsappStatus: "continued" }),
     ).toMatchObject({
       whatsappStatus: "continued",
+    });
+    expect(parseFormResponseFilters({ whatsappStatus: "auto" })).toMatchObject({
+      whatsappStatus: "auto",
     });
     expect(parseFormResponseFilters({ whatsappStatus: "other" })).toMatchObject(
       {

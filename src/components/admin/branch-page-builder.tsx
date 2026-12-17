@@ -57,6 +57,9 @@ type Catalog = {
   }[];
   products: { id: string; name: string; assignment: { id: string } | null }[];
   links: { id: string; label: string }[];
+  // Names of placed buttons/links that are inactive, keyed by assignment or
+  // link id, so their blocks keep a recognisable name.
+  inactiveNames?: Record<string, string>;
   sourceSummary: {
     id: string;
     label: string;
@@ -104,7 +107,7 @@ const pageDataRows: { tool: PageDataToolKey; label: string }[] = [
 ];
 
 const pageDataBlockUse: Record<
-  Exclude<PageDataToolKey, "formResponses" | "tracking">,
+  Exclude<PageDataToolKey, "tracking">,
   (block: PageBuilderBlock) => boolean
 > = {
   identity: (block) =>
@@ -234,8 +237,12 @@ export function BranchPageBuilder({
   );
   const [activeDataSelection, setActiveDataSelection] =
     useState<PageDataSelection | null>(null);
+  // Only a block requested by link (a Form) takes focus on open; the default
+  // first-block selection must not move focus away from the page start.
   const [canvasFocusId, setCanvasFocusId] = useState<string | null>(
-    selectedInitialBlockId,
+    selectedInitialBlockId === initialSelectedBlockId
+      ? selectedInitialBlockId
+      : null,
   );
   const [repairRequest, setRepairRequest] = useState(0);
   const repairFormIdRef = useRef<string | null>(null);
@@ -693,7 +700,7 @@ export function BranchPageBuilder({
       thankYouMessage:
         "Data Anda sudah kami terima. Lanjutkan ke WhatsApp untuk menghubungi cabang.",
       continueLabel: "Lanjut ke WhatsApp",
-      autoWhatsapp: true,
+      autoWhatsapp: false,
       assignmentId: catalog.products.find((product) => product.assignment)!
         .assignment!.id,
       fields: [
@@ -1853,6 +1860,8 @@ export function BranchPageBuilder({
           onPlaceWhenReady={placePageDataBlockWhenReady}
           isOnCanvas={isPageDataBlockOnCanvas}
           onClose={closeSourceData}
+          canManageTracking={canManageFormMeta}
+          formResponsesHref={`/admin/form-responses?branchId=${branchId}`}
         />
       )}
       {libraryOpen && (
@@ -1876,18 +1885,18 @@ function PageDataRow({
   detail,
   usage,
   onClick,
+  href,
 }: {
   label: string;
   detail: string;
   usage?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex min-h-14 w-full items-center gap-4 py-3 text-left text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2"
-    >
+} & (
+  { onClick: () => void; href?: never } | { href: string; onClick?: never }
+)) {
+  const className =
+    "flex min-h-14 w-full items-center gap-4 py-3 text-left text-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2";
+  const content = (
+    <>
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">{rowLabel}</span>{" "}
         <span className="block text-muted-foreground">{detail}</span>
@@ -1907,6 +1916,15 @@ function PageDataRow({
       >
         <path d="m9 6 6 6-6 6" />
       </svg>
+    </>
+  );
+  return href ? (
+    <Link href={href} className={className}>
+      {content}
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} className={className}>
+      {content}
     </button>
   );
 }
@@ -2461,6 +2479,8 @@ function SourceDataDrawer({
   onPlaceWhenReady,
   isOnCanvas,
   onClose,
+  canManageTracking,
+  formResponsesHref,
 }: {
   summary: Catalog["sourceSummary"];
   usedTools: ReadonlySet<PageDataToolKey>;
@@ -2472,8 +2492,13 @@ function SourceDataDrawer({
   onPlaceWhenReady: (block: PageDataCanvasBlock) => void;
   isOnCanvas: (block: PageDataCanvasBlock) => boolean;
   onClose: () => void;
+  canManageTracking: boolean;
+  formResponsesHref: string;
 }) {
   const activeTool = activeSelection?.tool ?? null;
+  // Tracking is a branch setting, not page content: it never changes what
+  // visitors see, and only a technical admin may change it.
+  const isTracking = activeTool === "tracking";
   const portalRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -2572,16 +2597,20 @@ function SourceDataDrawer({
                 className="font-serif text-2xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 {activeTool
-                  ? `Atur ${pageDataToolLabel(activeTool)}`
+                  ? `${isTracking && !canManageTracking ? "Lihat" : "Atur"} ${pageDataToolLabel(activeTool)}`
                   : "Semua data halaman"}
               </h2>
               <p
                 id="source-data-description"
                 className="mt-1 text-sm leading-6 text-muted-foreground"
               >
-                {activeTool
-                  ? "Data cabang yang dipakai blok di halaman ini."
-                  : "Data cabang yang dipakai blok di halaman. Pilih salah satu untuk mengelolanya; perubahan langsung tampil setelah disimpan."}
+                {isTracking
+                  ? canManageTracking
+                    ? "Pixel dan Conversions API cabang. Pengaturan ini tidak mengubah tampilan halaman publik."
+                    : "Hanya-baca: dikelola admin teknis. Pengaturan ini tidak mengubah tampilan halaman publik."
+                  : activeTool
+                    ? "Data cabang yang dipakai blok di halaman ini."
+                    : "Data cabang yang dipakai blok di halaman. Pilih salah satu untuk mengelolanya; perubahan langsung tampil setelah disimpan."}
               </p>
             </div>
             <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
@@ -2607,10 +2636,12 @@ function SourceDataDrawer({
           <div className="space-y-7 px-6 py-6">
             {activeTool ? (
               <>
-                <p className="rounded-xl bg-secondary px-4 py-3 text-sm leading-6 text-muted-foreground">
-                  Perubahan data di sini langsung tampil di halaman publik
-                  setelah disimpan.
-                </p>
+                {!isTracking && (
+                  <p className="rounded-xl bg-secondary px-4 py-3 text-sm leading-6 text-muted-foreground">
+                    Perubahan data di sini langsung tampil di halaman publik
+                    setelah disimpan.
+                  </p>
+                )}
                 {pageDataToolSummaryIds[activeTool] && (
                   <p className="text-sm leading-6 text-muted-foreground">
                     {summary.find(
@@ -2661,20 +2692,20 @@ function SourceDataDrawer({
                     <li>
                       <PageDataRow
                         label="Tracking Meta"
-                        detail="Pixel dan Conversions API cabang"
+                        detail={
+                          canManageTracking
+                            ? "Pixel dan Conversions API cabang"
+                            : "Pixel dan Conversions API cabang · hanya-baca"
+                        }
                         onClick={() => onSelect({ tool: "tracking" })}
                       />
                     </li>
-                    <li className="flex items-center justify-between gap-4 py-3">
-                      <span className="text-sm">
-                        <span className="block font-semibold">
-                          Respons form
-                        </span>
-                        <span className="block text-muted-foreground">
-                          Jawaban yang masuk dari Form halaman ini
-                        </span>
-                      </span>
-                      {tools.formResponses}
+                    <li>
+                      <PageDataRow
+                        label="Respons form"
+                        detail="Jawaban yang masuk dari Form halaman ini"
+                        href={formResponsesHref}
+                      />
                     </li>
                   </ul>
                 </section>
@@ -4674,7 +4705,8 @@ function FormEditor({
                   </label>
                   {form.autoWhatsapp && (
                     <p className="text-xs text-muted-foreground">
-                      Pembukaan otomatis tidak dicatat sebagai klik WhatsApp.
+                      Pembukaan otomatis tidak dicatat sebagai klik WhatsApp;
+                      Respons Form menandainya &quot;Dibuka otomatis&quot;.
                       Event Meta mengikuti pilihan event WhatsApp di atas.
                     </p>
                   )}
@@ -6147,7 +6179,6 @@ function pageDataToolLabel(tool: PageDataToolKey) {
       reviews: "ulasan Google",
       faq: "FAQ",
       links: "tautan & sosial",
-      formResponses: "respons form",
       tracking: "Tracking Meta",
     } satisfies Record<PageDataToolKey, string>
   )[tool];
@@ -6172,12 +6203,16 @@ function label(block: PageBuilderBlock, catalog: Catalog) {
     return (
       catalog.products.find(
         (item) => item.assignment?.id === block.assignmentId,
-      )?.name ?? "CTA produk"
+      )?.name ??
+      catalog.inactiveNames?.[block.assignmentId] ??
+      "Tombol WhatsApp"
     );
   }
   if (block.type === "form") return block.title;
   return (
-    catalog.links.find((item) => item.id === block.linkId)?.label ?? "Tautan"
+    catalog.links.find((item) => item.id === block.linkId)?.label ??
+    catalog.inactiveNames?.[block.linkId] ??
+    "Tautan"
   );
 }
 

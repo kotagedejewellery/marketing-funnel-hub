@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as z from "zod";
 
 const loginSchema = z.object({
@@ -16,11 +16,22 @@ export function LoginForm() {
   const [fieldErrors, setFieldErrors] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // The submit button is disabled while signing in, which drops focus; a
+  // network failure hands focus back to it once it is enabled again.
+  const [refocusSubmit, setRefocusSubmit] = useState(false);
+
+  useEffect(() => {
+    if (pending || !refocusSubmit) return;
+    submitRef.current?.focus();
+  }, [pending, refocusSubmit]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setRejected(false);
+    setRefocusSubmit(false);
     setFieldErrors({ email: "", password: "" });
 
     const form = new FormData(event.currentTarget);
@@ -53,12 +64,15 @@ export function LoginForm() {
         } | null;
         setError(body?.message ?? "Email atau kata sandi tidak sesuai.");
         setRejected(true);
+        passwordRef.current?.focus();
+        passwordRef.current?.select();
         return;
       }
       router.replace("/admin");
       router.refresh();
     } catch {
       setError("Masuk belum berhasil. Silakan coba lagi.");
+      setRefocusSubmit(true);
     } finally {
       setPending(false);
     }
@@ -103,6 +117,7 @@ export function LoginForm() {
         </label>
         <div className="relative">
           <input
+            ref={passwordRef}
             id="password"
             name="password"
             type={showPassword ? "text" : "password"}
@@ -147,6 +162,7 @@ export function LoginForm() {
         </p>
       )}
       <button
+        ref={submitRef}
         type="submit"
         disabled={pending}
         aria-busy={pending || undefined}

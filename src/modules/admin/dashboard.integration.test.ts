@@ -20,6 +20,7 @@ import {
   auditLogs,
   branches,
   events,
+  faqs,
   formSubmissionDeliveries,
   formSubmissions,
   productBranches,
@@ -111,6 +112,7 @@ async function addSubmission(
     createdAt?: Date;
     lastAttemptAt?: Date;
   },
+  whatsapp?: { autoWhatsapp?: boolean; continuedAt?: Date },
 ) {
   const db = getDatabase();
   const id = randomUUID();
@@ -121,9 +123,13 @@ async function addSubmission(
     productBranchId: fixture!.productBranchId,
     formBlockId: randomUUID(),
     formTitle: "Form uji dashboard",
-    formSchema: { fields: [] },
+    formSchema:
+      whatsapp?.autoWhatsapp === undefined
+        ? { fields: [] }
+        : { fields: [], autoWhatsapp: whatsapp.autoWhatsapp },
     valuesEncrypted: "encrypted",
     submittedAt,
+    whatsappContinuedAt: whatsapp?.continuedAt ?? null,
   });
   if (delivery)
     await db.insert(formSubmissionDeliveries).values({
@@ -217,6 +223,43 @@ describe("Google Sheets review", () => {
       }),
     );
     expect(filtered.total).toBe(4);
+  });
+});
+
+describe("WhatsApp continuation of form responses", () => {
+  it("counts and filters automatic openings apart from clicks and responses that never continued", async () => {
+    await createFixture();
+    const now = new Date();
+    await addSubmission(now, undefined, {
+      autoWhatsapp: false,
+      continuedAt: now,
+    });
+    // Opened automatically, then the visitor came back and clicked as well.
+    await addSubmission(now, undefined, {
+      autoWhatsapp: true,
+      continuedAt: now,
+    });
+    await addSubmission(now, undefined, { autoWhatsapp: true });
+    await addSubmission(now, undefined, { autoWhatsapp: false });
+    // A response saved before the setting was recorded with it.
+    await addSubmission(now);
+
+    const branchId = fixture!.branchIds[0];
+    const all = await getFormResponseManagement(
+      parseFormResponseFilters({ branchId }),
+    );
+    expect(all.summary).toEqual({ submitted: 5, continued: 2, autoOpened: 1 });
+    const totals = await Promise.all(
+      (["continued", "auto", "pending"] as const).map(
+        async (whatsappStatus) =>
+          (
+            await getFormResponseManagement(
+              parseFormResponseFilters({ branchId, whatsappStatus }),
+            )
+          ).total,
+      ),
+    );
+    expect(totals).toEqual([2, 1, 2]);
   });
 });
 
@@ -349,5 +392,54 @@ describe("admin dashboard", () => {
       branchId: branchIds[0],
       branchName: `Cabang aktif ${run}`,
     });
+  });
+
+  it("names the branch of a change to branch data", async () => {
+    const { run, branchIds, adminId } = await createFixture();
+    const db = getDatabase();
+    const faqId = randomUUID();
+    await db.insert(faqs).values({
+      id: faqId,
+      branchId: branchIds[0],
+      question: `Pertanyaan ${run}`,
+      answer: "Jawaban",
+    });
+    try {
+      await db.insert(auditLogs).values([
+        {
+          adminId,
+          action: "create",
+          entityType: "gallery_items",
+          entityId: randomUUID(),
+          changes: { branchId: branchIds[0] },
+          createdAt: minutesAgo(1),
+        },
+        {
+          adminId,
+          action: "update",
+          entityType: "faqs",
+          entityId: faqId,
+          changes: { fields: ["question"] },
+        },
+      ]);
+
+      const { recentChanges } = await getAdminDashboard();
+
+      expect(recentChanges.slice(0, 2)).toEqual([
+        expect.objectContaining({
+          entityType: "faqs",
+          branchId: branchIds[0],
+          branchName: `Cabang aktif ${run}`,
+        }),
+        expect.objectContaining({
+          entityType: "gallery_items",
+          branchId: branchIds[0],
+          branchName: `Cabang aktif ${run}`,
+        }),
+      ]);
+    } finally {
+      await db.delete(auditLogs).where(eq(auditLogs.adminId, adminId));
+      await db.delete(faqs).where(eq(faqs.id, faqId));
+    }
   });
 });

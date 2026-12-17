@@ -406,8 +406,8 @@ export function BranchProductForm({
       </p>
       <p className="text-sm leading-6 text-muted-foreground">
         Nama dan deskripsi kosong mengikuti jenis produk bersama. Label kosong
-        mengikuti label CTA cabang. Pesan kosong diisi salinan pesan dari
-        Standar &amp; Template KGJ saat disimpan.
+        mengikuti label tombol WhatsApp cabang. Pesan kosong diisi salinan pesan
+        dari Standar &amp; Template KGJ saat disimpan.
       </p>
       <div>
         <label htmlFor={`display-name-${product.id}`} className="font-medium">

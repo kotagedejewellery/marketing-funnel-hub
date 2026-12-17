@@ -41,7 +41,7 @@ export function BranchPublicUrl({
               rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              Lihat halaman
+              Lihat halaman<span className="sr-only"> (tab baru)</span>
             </a>
           </>
         ) : (

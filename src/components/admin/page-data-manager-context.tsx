@@ -17,7 +17,6 @@ export type PageDataToolKey =
   | "reviews"
   | "faq"
   | "links"
-  | "formResponses"
   | "tracking";
 
 export type PageDataSelection = {
